@@ -1,0 +1,36 @@
+# Infrastructure de données (semaine 1). L'API .NET, le service ML et l'app mobile tournent en local.
+# Ports hôte décalés pour ne pas entrer en conflit avec un SQL Server / MongoDB déjà installés sur le poste.
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: coldchain-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Express"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Définir MSSQL_SA_PASSWORD dans .env}
+    ports:
+      - "14333:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+
+  mongodb:
+    image: mongo:7
+    container_name: coldchain-mongodb
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo-data:/data/db
+
+  redis:
+    image: redis:7-alpine
+    container_name: coldchain-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+
+volumes:
+  sqlserver-data:
+  mongo-data:
+  redis-data:
