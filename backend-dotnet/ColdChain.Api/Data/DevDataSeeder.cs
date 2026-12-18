@@ -25,7 +25,7 @@ public static class DevDataSeeder
         db.Users.AddRange(
             new User { Email = "manager@coldchain.local", FullName = "Gestionnaire Flotte", Role = UserRole.FleetManager, PasswordHash = hash },
             new User { Email = "driver@coldchain.local", FullName = "Chauffeur Démo", Role = UserRole.Driver, PasswordHash = hash },
-            new User { Email = "underwriter@coldchain.local", FullName = "Souscripteur RMA", Role = UserRole.RMAUnderwriter, PasswordHash = hash });
+            new User { Email = "agentassurance@coldchain.local", FullName = "Agent d’assurance", Role = UserRole.InsuranceAgent, PasswordHash = hash });
 
         db.Vehicles.AddRange(
             new Vehicle { PlateNumber = "12345-A-6", Model = "Renault Master Frigo", Year = 2021, RefrigerationUnit = "Carrier Xarios 350", LastServiceDate = new DateOnly(2026, 9, 15), PastIncidentRate = 0.03m },

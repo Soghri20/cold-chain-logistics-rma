@@ -7,7 +7,7 @@ public static class Roles
 {
     public const string FleetManager = nameof(UserRole.FleetManager);
     public const string Driver = nameof(UserRole.Driver);
-    public const string RMAUnderwriter = nameof(UserRole.RMAUnderwriter);
+    public const string InsuranceAgent = nameof(UserRole.InsuranceAgent);
 
-    public const string ManagerOrUnderwriter = FleetManager + "," + RMAUnderwriter;
+    public const string ManagerOrInsuranceAgent = FleetManager + "," + InsuranceAgent;
 }

@@ -1,0 +1,119 @@
+using System.Text.Json;
+using ColdChain.Api.Data;
+using ColdChain.Api.Domain;
+using ColdChain.Api.Domain.Entities;
+using ColdChain.Api.Dtos;
+using Microsoft.EntityFrameworkCore;
+
+namespace ColdChain.Api.Services;
+
+public sealed class EvaluationException(int status, string message) : Exception(message)
+{
+    public int Status { get; } = status;
+}
+
+public sealed class TripEvaluation(
+    AppDbContext db, RouteWeather weather, IHttpClientFactory clients, ILogger<TripEvaluation> logger)
+{
+    private static readonly JsonSerializerOptions MlJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+    };
+
+    public async Task<TripEvaluationDto> EvaluateAsync(int id, CancellationToken cancellationToken)
+    {
+        var initial = await LoadAsync(id, cancellationToken);
+        EnsureEligible(initial, DateTime.UtcNow);
+
+        WeatherSnapshot forecast;
+        RiskPrediction prediction;
+        RiskInputs inputs;
+        try
+        {
+            forecast = await weather.GetAsync(initial.Origin, initial.Destination, initial.Departure,
+                initial.Duration, cancellationToken);
+            inputs = new(id, initial.Category, initial.Sensitivity, initial.MinTempC, initial.MaxTempC,
+                initial.ShelfLife, initial.Distance, initial.Duration, forecast.MaxTempC, forecast.AvgTempC,
+                forecast.HeatAlert, Math.Max(0, initial.Departure.Year - initial.VehicleYear), initial.IncidentRate);
+
+            using var client = clients.CreateClient("risk");
+            using var response = await client.PostAsJsonAsync("predict/spoilage-risk", inputs, MlJson, cancellationToken);
+            prediction = (await response.EnsureSuccessStatusCode()
+                .Content.ReadFromJsonAsync<RiskPrediction>(MlJson, cancellationToken))!;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            logger.LogWarning(ex, "Dépendance météo ou ML en échec pour le trajet {TripId}", id);
+            throw new EvaluationException(502, "Le service météo ou le service ML est indisponible.");
+        }
+
+        if (prediction?.SpoilageProbability is not (>= 0m and <= 1m)
+            || string.IsNullOrWhiteSpace(prediction.ModelVersion)
+            || prediction.TopFactors is null)
+            throw new EvaluationException(502, "Réponse du service ML incomplète ou invalide.");
+
+        var probability = decimal.Round(prediction.SpoilageProbability.Value, 4, MidpointRounding.AwayFromZero);
+        var level = InsuranceQuote.LevelFor(probability);
+        const decimal baseRate = 0.005m;
+        var multiplier = 1m + probability;
+        var details = new EvaluationDetails(forecast, inputs, prediction.ModelVersion, prediction.TopFactors,
+            baseRate, multiplier);
+
+        // L’HTTP est terminé. Le verrou ne couvre que la relecture et l’écriture SQL.
+        await using var transaction = await TripWriteLock.AcquireAsync(db, id, cancellationToken);
+        var current = await LoadAsync(id, cancellationToken);
+        var now = DateTime.UtcNow;
+        EnsureEligible(current, now);
+        if (initial != current)
+            throw new EvaluationException(409, "Les données du trajet ont changé. Relancez l’évaluation.");
+
+        await db.InsuranceQuotes
+            .Where(q => q.TripId == id && q.Status == QuoteStatus.Pending)
+            .ExecuteUpdateAsync(update => update.SetProperty(q => q.Status, QuoteStatus.Expired), cancellationToken);
+
+        var quote = new InsuranceQuote
+        {
+            TripId = id,
+            SpoilageProbability = probability,
+            RiskLevel = level,
+            ForecastMaxTempC = forecast.MaxTempC,
+            ForecastAvgTempC = forecast.AvgTempC,
+            BasePremiumMad = decimal.Round(current.CargoValue * baseRate, 2, MidpointRounding.AwayFromZero),
+            DynamicPremiumMad = decimal.Round(current.CargoValue * baseRate * multiplier, 2, MidpointRounding.AwayFromZero),
+            CreatedAtUtc = now,
+            ExpiresAtUtc = current.Departure < now.AddHours(24) ? current.Departure : now.AddHours(24),
+            EvaluationJson = JsonSerializer.Serialize(details, JsonSerializerOptions.Web)
+        };
+
+        db.InsuranceQuotes.Add(quote);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new(new InsuranceQuoteDto(quote.Id, quote.TripId, probability, level, quote.ForecastMaxTempC,
+            quote.ForecastAvgTempC, quote.BasePremiumMad, quote.DynamicPremiumMad, quote.Status,
+            quote.CreatedAtUtc, quote.ExpiresAtUtc), details);
+    }
+
+    private async Task<EvaluationInput> LoadAsync(int id, CancellationToken cancellationToken) =>
+        await db.Trips.AsNoTracking()
+            .Where(t => t.Id == id)
+            .Select(t => new EvaluationInput(t.Status, t.Policy != null, t.Origin, t.Destination,
+                t.PlannedDepartureUtc, t.VehicleId, t.DriverId, t.Vehicle.Year, t.Vehicle.PastIncidentRate,
+                t.CargoCategory.Code, t.CargoCategory.SensitivityFactor, t.CargoCategory.MinTempC,
+                t.CargoCategory.MaxTempC, t.DistanceKm, t.EstimatedDurationHours, t.ShelfLifeRemainingHours,
+                t.CargoValueMad))
+            .SingleOrDefaultAsync(cancellationToken)
+        ?? throw new EvaluationException(404, "Trajet introuvable.");
+
+    private static void EnsureEligible(EvaluationInput trip, DateTime now)
+    {
+        if (trip.Status != TripStatus.Planned || trip.HasPolicy || trip.Departure <= now)
+            throw new EvaluationException(409, "Seul un trajet planifié, à venir et sans police peut être évalué.");
+    }
+
+    private sealed record EvaluationInput(TripStatus Status, bool HasPolicy, string Origin, string Destination,
+        DateTime Departure, int VehicleId, int DriverId, int VehicleYear, decimal IncidentRate, string Category,
+        decimal Sensitivity, decimal MinTempC, decimal MaxTempC, decimal Distance, decimal Duration,
+        decimal ShelfLife, decimal CargoValue);
+}

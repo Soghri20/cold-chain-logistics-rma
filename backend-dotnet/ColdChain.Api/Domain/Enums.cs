@@ -4,7 +4,7 @@ public enum UserRole
 {
     FleetManager,
     Driver,
-    RMAUnderwriter
+    InsuranceAgent
 }
 
 public enum TripStatus

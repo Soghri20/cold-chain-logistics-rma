@@ -254,6 +254,9 @@ namespace ColdChain.Api.Data.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("EvaluationJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("datetime2");
 

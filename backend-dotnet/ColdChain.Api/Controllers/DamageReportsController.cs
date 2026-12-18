@@ -68,8 +68,8 @@ public class DamageReportsController(AppDbContext db) : ControllerBase
         return CreatedAtAction(nameof(Get), new { id = report.Id }, dto);
     }
 
-    /// <summary>Le souscripteur RMA prend le dossier en instruction.</summary>
-    [Authorize(Roles = Roles.RMAUnderwriter)]
+    /// <summary>Le agent d’assurance prend le dossier en instruction.</summary>
+    [Authorize(Roles = Roles.InsuranceAgent)]
     [HttpPost("{id:int}/review")]
     public async Task<ActionResult<DamageReportDto>> Review(int id)
     {
@@ -84,8 +84,8 @@ public class DamageReportsController(AppDbContext db) : ControllerBase
         return await Project(db.DamageReports.AsNoTracking().Where(r => r.Id == id)).SingleAsync();
     }
 
-    /// <summary>Clôture du dossier par le souscripteur RMA, avec ses conclusions.</summary>
-    [Authorize(Roles = Roles.RMAUnderwriter)]
+    /// <summary>Clôture du dossier par le agent d’assurance, avec ses conclusions.</summary>
+    [Authorize(Roles = Roles.InsuranceAgent)]
     [HttpPost("{id:int}/close")]
     public async Task<ActionResult<DamageReportDto>> Close(int id, CloseDamageReportRequest request)
     {

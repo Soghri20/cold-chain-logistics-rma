@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ColdChain.Api.Auth;
 using ColdChain.Api.Data;
 using ColdChain.Api.Domain;
@@ -11,12 +12,11 @@ using Microsoft.EntityFrameworkCore;
 namespace ColdChain.Api.Controllers;
 
 /// <summary>
-/// Cotations et polices RMA. La création d'une cotation (météo + ML + calcul de prime) arrive avec
-/// l'endpoint d'évaluation du trajet, à l'étape suivante.
+/// Consultation des cotations et souscription des polices issues de l’évaluation du trajet.
 /// </summary>
 [ApiController]
 [Route("api/insurance")]
-[Authorize(Roles = Roles.ManagerOrUnderwriter)]
+[Authorize(Roles = Roles.ManagerOrInsuranceAgent)]
 public class InsuranceController(AppDbContext db) : ControllerBase
 {
     [HttpGet("quotes")]
@@ -32,11 +32,28 @@ public class InsuranceController(AppDbContext db) : ControllerBase
             .ToListAsync();
     }
 
-    /// <summary>Souscription : transforme une cotation valide en police RMA, avec empreinte d'intégrité.</summary>
+    [HttpGet("quotes/{id:int}/evaluation")]
+    public async Task<ActionResult<EvaluationDetails>> GetEvaluation(int id, CancellationToken cancellationToken)
+    {
+        var json = await db.InsuranceQuotes.AsNoTracking()
+            .Where(quote => quote.Id == id)
+            .Select(quote => quote.EvaluationJson)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (json is null) return NotFound();
+
+        return JsonSerializer.Deserialize<EvaluationDetails>(json, JsonSerializerOptions.Web)!;
+    }
+
+    /// <summary>Souscription : transforme une cotation valide en police d’assurance, avec empreinte d'intégrité.</summary>
     [Authorize(Roles = Roles.FleetManager)]
     [HttpPost("quotes/{id:int}/subscribe")]
     public async Task<ActionResult<InsurancePolicyDto>> Subscribe(int id)
     {
+        var tripId = await db.InsuranceQuotes.AsNoTracking()
+            .Where(q => q.Id == id).Select(q => (int?)q.TripId).SingleOrDefaultAsync();
+        if (tripId is null) return NotFound();
+
+        await using var tx = await TripWriteLock.AcquireAsync(db, tripId.Value, HttpContext.RequestAborted);
         var quote = await db.InsuranceQuotes.Include(q => q.Trip).ThenInclude(t => t.Policy)
             .SingleOrDefaultAsync(q => q.Id == id);
         if (quote is null) return NotFound();
@@ -53,7 +70,7 @@ public class InsuranceController(AppDbContext db) : ControllerBase
         {
             QuoteId = quote.Id,
             TripId = quote.TripId,
-            PolicyNumber = $"RMA-{now:yyyyMMdd}-{quote.TripId:D6}",
+            PolicyNumber = $"POL-{now:yyyyMMdd}-{quote.TripId:D6}",
             CoveredValueMad = quote.Trip.CargoValueMad,
             PremiumMad = quote.DynamicPremiumMad,
             Status = PolicyStatus.Active,
@@ -62,7 +79,6 @@ public class InsuranceController(AppDbContext db) : ControllerBase
         };
         policy.IntegrityHash = PolicyIntegrity.Compute(policy, quote);
 
-        await using var tx = await db.Database.BeginTransactionAsync();
         quote.Status = QuoteStatus.Accepted;
         await db.InsuranceQuotes
             .Where(q => q.TripId == quote.TripId && q.Id != quote.Id && q.Status == QuoteStatus.Pending)

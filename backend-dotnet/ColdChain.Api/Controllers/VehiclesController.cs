@@ -11,7 +11,7 @@ namespace ColdChain.Api.Controllers;
 
 [ApiController]
 [Route("api/vehicles")]
-[Authorize(Roles = Roles.ManagerOrUnderwriter)]
+[Authorize(Roles = Roles.ManagerOrInsuranceAgent)]
 public class VehiclesController(AppDbContext db) : ControllerBase
 {
     [HttpGet]

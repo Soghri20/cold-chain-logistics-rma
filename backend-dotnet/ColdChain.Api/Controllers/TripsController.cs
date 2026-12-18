@@ -3,6 +3,7 @@ using ColdChain.Api.Data;
 using ColdChain.Api.Domain;
 using ColdChain.Api.Domain.Entities;
 using ColdChain.Api.Dtos;
+using ColdChain.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,9 +12,9 @@ namespace ColdChain.Api.Controllers;
 
 [ApiController]
 [Route("api/trips")]
-public class TripsController(AppDbContext db) : ControllerBase
+public class TripsController(AppDbContext db, TripEvaluation evaluation) : ControllerBase
 {
-    /// <summary>Gestionnaire et RMA voient tous les trajets ; un chauffeur ne voit que les siens.</summary>
+    /// <summary>Le gestionnaire et l’agent d’assurance voient tous les trajets ; un chauffeur ne voit que les siens.</summary>
     [HttpGet]
     public async Task<IEnumerable<TripDto>> List([FromQuery] TripStatus? status, [FromQuery] int? driverId)
     {
@@ -54,6 +55,7 @@ public class TripsController(AppDbContext db) : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<ActionResult<TripDto>> Update(int id, TripRequest request)
     {
+        await using var tx = await TripWriteLock.AcquireAsync(db, id, HttpContext.RequestAborted);
         var trip = await db.Trips.Include(t => t.Policy).SingleOrDefaultAsync(t => t.Id == id);
         if (trip is null) return NotFound();
         if (trip.Status != TripStatus.Planned)
@@ -65,7 +67,6 @@ public class TripsController(AppDbContext db) : ControllerBase
         await ValidateReferences(request);
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
 
-        await using var tx = await db.Database.BeginTransactionAsync();
         Apply(trip, request);
         await db.InsuranceQuotes
             .Where(q => q.TripId == id && q.Status == QuoteStatus.Pending)
@@ -73,6 +74,20 @@ public class TripsController(AppDbContext db) : ControllerBase
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return await LoadDto(id);
+    }
+
+    [Authorize(Roles = Roles.FleetManager)]
+    [HttpPost("{id:int}/evaluate")]
+    public async Task<ActionResult<TripEvaluationDto>> Evaluate(int id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await evaluation.EvaluateAsync(id, cancellationToken);
+        }
+        catch (EvaluationException ex)
+        {
+            return Problem(statusCode: ex.Status, title: ex.Message);
+        }
     }
 
     [Authorize(Roles = Roles.FleetManager)]
@@ -111,6 +126,7 @@ public class TripsController(AppDbContext db) : ControllerBase
 
     private async Task<ActionResult<TripDto>> Transition(int id, bool ownOnly, Action<Trip> change)
     {
+        await using var tx = await TripWriteLock.AcquireAsync(db, id, HttpContext.RequestAborted);
         var trip = await db.Trips.Include(t => t.Policy).SingleOrDefaultAsync(t => t.Id == id);
         // 404 (et non 403) pour un trajet d'un autre chauffeur : on ne confirme pas son existence.
         if (trip is null || (ownOnly && trip.DriverId != User.GetUserId())) return NotFound();
@@ -125,6 +141,7 @@ public class TripsController(AppDbContext db) : ControllerBase
         }
 
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return await LoadDto(id);
     }
 

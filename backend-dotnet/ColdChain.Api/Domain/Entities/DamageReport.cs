@@ -16,7 +16,7 @@ public class DamageReport
     public string Description { get; set; } = string.Empty;
     public DateTime ReportedAtUtc { get; set; } = DateTime.UtcNow;
 
-    // Instruction du dossier par le souscripteur / gestionnaire sinistres RMA.
+    // Instruction du dossier par le souscripteur / gestionnaire des sinistres.
     public DamageReportStatus Status { get; set; } = DamageReportStatus.Submitted;
     public int? ReviewedById { get; set; }
     public User? ReviewedBy { get; set; }

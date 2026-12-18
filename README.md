@@ -1,23 +1,38 @@
-# Smart Cold-Chain & Assurance RMA
+# Smart Cold-Chain & Assurance
 
 Projet universitaire (3 semaines) : planification de trajets frigorifiques, estimation de la
 probabilité d'avarie avant départ par un modèle de Machine Learning, et calcul d'une prime
-d'assurance voyage dynamique pour la Royale Marocaine d'Assurance (RMA). Aucun matériel IoT :
-le risque est estimé à partir des données déclaratives du trajet, de l'historique du véhicule
+d’assurance dynamique pour le trajet. Le projet fonctionne sans matériel IoT. Le risque est estimé à partir des données déclaratives du trajet, de l'historique du véhicule
 et des prévisions météo.
 
 | Dossier | Contenu | État |
 |---|---|---|
-| `backend-dotnet/` | API ASP.NET Core (EF Core, SQL Server Express, JWT) | Modèle de données, migration initiale, contrôleurs CRUD et cycle de vie |
-| `ml-service-python/` | Service FastAPI `POST /predict/spoilage-risk` | À faire |
-| `mobile-react-native/` | Application chauffeur (Expo, TypeScript) | À faire |
-| `docs/` | Documentation et support de soutenance | À faire |
+| `backend-dotnet/` | API ASP.NET Core (EF Core, SQL Server Express, JWT) | Migrations, API métier, évaluation et back-office |
+| `ml-service-python/` | FastAPI et modèle scikit-learn entraîné sur données synthétiques | Implémenté |
+| `mobile-react-native/` | Application chauffeur (Expo, TypeScript) | Connexion, trajets, transitions et déclarations |
+| `docs/` | Passation, cahier des charges, guides et script de recette | Disponible |
+
+## Commencer ici
+
+Le [guide de passation](docs/passation-coldchain.md) couvre le démarrage sur un nouveau poste, les comptes de démo, le parcours Casablanca → Marrakech et les dossiers à modifier. Le [cahier des charges (PDF)](docs/Cahier-des-charges-ColdChain.pdf) décrit le MVP et propose une répartition à quatre. Le [sommaire](docs/README.md) regroupe les guides par composant.
 
 ## Rôles
 
 - **FleetManager** : véhicules, catégories, trajets, souscription des polices.
 - **Driver** (mobile) : ses trajets, départ, livraison, déclaration d'avarie.
-- **RMAUnderwriter** : consultation des scores et polices, instruction et clôture des déclarations.
+- **InsuranceAgent** : consultation des scores et polices, instruction et clôture des déclarations.
+
+## Semaine 1
+
+Consulter le [guide d’évaluation et de soutenance](docs/semaine-1-evaluation.md) pour démarrer SQL Server, .NET et FastAPI, puis reproduire une cotation Casablanca → Marrakech. Le guide couvre les trois matières (.NET, Expo et Big Data).
+
+## Back-office web
+
+L’espace gestionnaire et assurance est disponible à http://localhost:5090/exploitation/ après le démarrage de l’API. Consulter le [guide de la semaine 2](docs/semaine-2-back-office.md) pour les deux parcours et la soutenance.
+
+## Application chauffeur
+
+Le [guide Expo](mobile-react-native/README.md) indique comment démarrer l'application sur navigateur, émulateur ou téléphone. Le [parcours de la semaine 3](docs/semaine-3-chauffeur.md) relie les écrans chauffeur au suivi du dossier d’assurance.
 
 ## Démarrage du backend
 
@@ -41,7 +56,7 @@ dotnet run --launch-profile http
 
 En environnement Development, si la table `Users` est vide, trois comptes de démonstration sont
 créés avec le mot de passe `Seed:DefaultPassword` : `manager@coldchain.local`,
-`driver@coldchain.local`, `underwriter@coldchain.local` (plus deux véhicules).
+`driver@coldchain.local`, `agentassurance@coldchain.local` (plus deux véhicules).
 
 Pour utiliser le SQL Server du `docker-compose.yml` plutôt qu'une instance locale :
 
@@ -49,7 +64,7 @@ Pour utiliser le SQL Server du `docker-compose.yml` plutôt qu'une instance loca
 cp .env.example .env      # puis changer le mot de passe
 docker compose up -d
 dotnet user-secrets set "ConnectionStrings:SqlServer" \
-  "Server=localhost,14333;Database=ColdChainRma;User Id=sa;Password=<MSSQL_SA_PASSWORD>;TrustServerCertificate=True"
+  "Server=localhost,14333;Database=ColdChain;User Id=sa;Password=<MSSQL_SA_PASSWORD>;TrustServerCertificate=True"
 ```
 
 ## API (état actuel)
@@ -58,21 +73,22 @@ dotnet user-secrets set "ConnectionStrings:SqlServer" \
 |---|---|
 | `POST /api/auth/login`, `GET /api/auth/me` | public / connecté |
 | `GET/POST /api/users`, `POST /api/users/{id}/deactivate\|activate` | FleetManager |
-| `GET /api/vehicles`, `GET /api/vehicles/{id}` | FleetManager, RMAUnderwriter |
+| `GET /api/vehicles`, `GET /api/vehicles/{id}` | FleetManager, InsuranceAgent |
 | `POST/PUT /api/vehicles`, `POST /api/vehicles/{id}/deactivate\|activate` | FleetManager |
 | `GET /api/cargo-categories` | tous |
 | `POST/PUT /api/cargo-categories`, `.../deactivate\|activate` | FleetManager |
 | `GET /api/trips`, `GET /api/trips/{id}` | tous (un chauffeur ne voit que ses trajets) |
 | `POST/PUT /api/trips`, `POST /api/trips/{id}/cancel` | FleetManager |
+| `POST /api/trips/{id}/evaluate` | FleetManager |
 | `POST /api/trips/{id}/start`, `POST /api/trips/{id}/deliver` | Driver (ses trajets) |
 | `GET /api/damage-reports`, `POST /api/damage-reports` | tous / Driver |
-| `POST /api/damage-reports/{id}/review\|close` | RMAUnderwriter |
-| `GET /api/insurance/quotes`, `GET /api/insurance/policies[/{id}[/verify]]` | FleetManager, RMAUnderwriter |
+| `POST /api/damage-reports/{id}/review\|close` | InsuranceAgent |
+| `GET /api/insurance/quotes`, `GET /api/insurance/policies[/{id}[/verify]]` | FleetManager, InsuranceAgent |
+| `GET /api/insurance/quotes/{id}/evaluation` | FleetManager, InsuranceAgent |
 | `POST /api/insurance/quotes/{id}/subscribe` | FleetManager |
 
 Règles notables : rien n'est supprimé physiquement (désactivation / annulation), une seule police
 par trajet (index unique), un trajet assuré ou démarré n'est plus modifiable, et chaque police
 porte une empreinte SHA-256 de ses champs contractuels, vérifiable via `/verify`.
 
-Prochaine étape : `POST /api/trips/{id}/evaluate` (météo + cache Redis, appel du service ML,
-audit MongoDB, calcul de la prime RMA et création de la cotation).
+L’évaluation utilise Open-Meteo ou le scénario météo local de démonstration, puis appelle FastAPI. SQL Server conserve la cotation et les entrées de l’évaluation. Le cache Redis et l’audit MongoDB restent prévus au cahier des charges.

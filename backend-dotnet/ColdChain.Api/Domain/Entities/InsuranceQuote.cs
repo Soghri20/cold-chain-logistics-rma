@@ -18,6 +18,7 @@ public class InsuranceQuote
     public QuoteStatus Status { get; set; } = QuoteStatus.Pending;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime ExpiresAtUtc { get; set; }
+    public string? EvaluationJson { get; set; }
 
     public static RiskLevel LevelFor(decimal probability) => probability switch
     {
