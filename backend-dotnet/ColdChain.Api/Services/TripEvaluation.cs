@@ -13,14 +13,51 @@ public sealed class EvaluationException(int status, string message) : Exception(
 }
 
 public sealed class TripEvaluation(
-    AppDbContext db, RouteWeather weather, IHttpClientFactory clients, ILogger<TripEvaluation> logger)
+    AppDbContext db, RouteWeather weather, IHttpClientFactory clients, RedisCache cache, AuditStore audit,
+    ILogger<TripEvaluation> logger)
 {
     private static readonly JsonSerializerOptions MlJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
     };
 
-    public async Task<TripEvaluationDto> EvaluateAsync(int id, CancellationToken cancellationToken)
+    /// <summary>
+    /// Dernière évaluation du trajet : Redis (risk:trip:{id}) puis, à défaut, la dernière cotation SQL.
+    /// </summary>
+    public async Task<(TripEvaluationDto? Result, bool FromCache)> GetLatestAsync(int tripId, CancellationToken cancellationToken)
+    {
+        var cached = await cache.GetAsync<TripEvaluationDto>(RedisCache.RiskKey(tripId));
+        if (cached is not null) return (cached, true);
+
+        var quote = await db.InsuranceQuotes.AsNoTracking()
+            .Where(q => q.TripId == tripId && q.EvaluationJson != null)
+            .OrderByDescending(q => q.CreatedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (quote is null) return (null, false);
+
+        var result = new TripEvaluationDto(ToDto(quote),
+            JsonSerializer.Deserialize<EvaluationDetails>(quote.EvaluationJson!, JsonSerializerOptions.Web)!);
+        await CacheAsync(result);
+        return (result, false);
+    }
+
+    /// <summary>À appeler dès que la cotation en cache ne reflète plus l’état SQL du trajet.</summary>
+    public Task ForgetAsync(int tripId) => cache.RemoveAsync(RedisCache.RiskKey(tripId));
+
+    private Task CacheAsync(TripEvaluationDto result)
+    {
+        // Une cotation en attente vit jusqu’à son expiration ; une cotation figée reste 10 minutes.
+        var ttl = result.Quote.Status == QuoteStatus.Pending
+            ? result.Quote.ExpiresAtUtc - DateTime.UtcNow
+            : TimeSpan.FromMinutes(10);
+        return cache.SetAsync(RedisCache.RiskKey(result.Quote.TripId), result, ttl);
+    }
+
+    private static InsuranceQuoteDto ToDto(InsuranceQuote quote) => new(quote.Id, quote.TripId,
+        quote.SpoilageProbability, quote.RiskLevel, quote.ForecastMaxTempC, quote.ForecastAvgTempC,
+        quote.BasePremiumMad, quote.DynamicPremiumMad, quote.Status, quote.CreatedAtUtc, quote.ExpiresAtUtc);
+
+    public async Task<TripEvaluationDto> EvaluateAsync(int id, int requestedById, CancellationToken cancellationToken)
     {
         var initial = await LoadAsync(id, cancellationToken);
         EnsureEligible(initial, DateTime.UtcNow);
@@ -90,9 +127,26 @@ public sealed class TripEvaluation(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return new(new InsuranceQuoteDto(quote.Id, quote.TripId, probability, level, quote.ForecastMaxTempC,
-            quote.ForecastAvgTempC, quote.BasePremiumMad, quote.DynamicPremiumMad, quote.Status,
-            quote.CreatedAtUtc, quote.ExpiresAtUtc), details);
+        var result = new TripEvaluationDto(ToDto(quote), details);
+        await CacheAsync(result);
+        await audit.RecordAssessmentAsync(new RiskAssessmentRecord
+        {
+            TripId = id,
+            QuoteId = quote.Id,
+            RequestedById = requestedById,
+            CreatedAtUtc = now,
+            ModelVersion = prediction.ModelVersion,
+            SpoilageProbability = probability,
+            RiskLevel = level.ToString(),
+            TopFactors = prediction.TopFactors,
+            ModelInputs = inputs,
+            Weather = forecast,
+            BaseRate = baseRate,
+            RiskMultiplier = multiplier,
+            BasePremiumMad = quote.BasePremiumMad,
+            DynamicPremiumMad = quote.DynamicPremiumMad
+        });
+        return result;
     }
 
     private async Task<EvaluationInput> LoadAsync(int id, CancellationToken cancellationToken) =>

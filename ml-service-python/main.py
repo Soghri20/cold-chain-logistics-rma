@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from model import FACTOR_NAMES, MODEL_VERSION, train
+from model import FACTOR_NAMES, MODEL_VERSION, load_or_train, risk_level
 
 
 class RiskInputs(BaseModel):
@@ -34,13 +34,14 @@ class RiskInputs(BaseModel):
 
 class RiskPrediction(BaseModel):
     spoilage_probability: float = Field(ge=0, le=1)
+    risk_level: str
     model_version: str
     top_factors: list[str]
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.model, _ = train()
+    app.state.model, app.state.model_source = load_or_train()
     yield
 
 
@@ -49,7 +50,7 @@ app = FastAPI(title="ColdChain — estimation du risque d’avarie", lifespan=li
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_version": MODEL_VERSION}
+    return {"status": "ok", "model_version": MODEL_VERSION, "model_source": app.state.model_source}
 
 
 @app.post("/predict/spoilage-risk", response_model=RiskPrediction)
@@ -74,6 +75,7 @@ def predict(inputs: RiskInputs, request: Request):
     factors = [name for impact, name in contributions if impact > 0][:3]
     return RiskPrediction(
         spoilage_probability=float(probability),
+        risk_level=risk_level(float(probability)),
         model_version=MODEL_VERSION,
         top_factors=factors,
     )

@@ -73,7 +73,18 @@ public class TripsController(AppDbContext db, TripEvaluation evaluation) : Contr
             .ExecuteUpdateAsync(s => s.SetProperty(q => q.Status, QuoteStatus.Expired));
         await db.SaveChangesAsync();
         await tx.CommitAsync();
+        await evaluation.ForgetAsync(id);
         return await LoadDto(id);
+    }
+
+    /// <summary>Dernière évaluation du trajet, servie par Redis si possible (en-tête X-Cache : HIT ou MISS).</summary>
+    [Authorize(Roles = Roles.ManagerOrInsuranceAgent)]
+    [HttpGet("{id:int}/risk")]
+    public async Task<ActionResult<TripEvaluationDto>> LatestRisk(int id, CancellationToken cancellationToken)
+    {
+        var (result, fromCache) = await evaluation.GetLatestAsync(id, cancellationToken);
+        Response.Headers["X-Cache"] = fromCache ? "HIT" : "MISS";
+        return result is null ? NotFound() : result;
     }
 
     [Authorize(Roles = Roles.FleetManager)]
@@ -82,7 +93,7 @@ public class TripsController(AppDbContext db, TripEvaluation evaluation) : Contr
     {
         try
         {
-            return await evaluation.EvaluateAsync(id, cancellationToken);
+            return await evaluation.EvaluateAsync(id, User.GetUserId(), cancellationToken);
         }
         catch (EvaluationException ex)
         {
@@ -92,12 +103,16 @@ public class TripsController(AppDbContext db, TripEvaluation evaluation) : Contr
 
     [Authorize(Roles = Roles.FleetManager)]
     [HttpPost("{id:int}/cancel")]
-    public Task<ActionResult<TripDto>> Cancel(int id) =>
-        Transition(id, ownOnly: false, t =>
+    public async Task<ActionResult<TripDto>> Cancel(int id)
+    {
+        var result = await Transition(id, ownOnly: false, t =>
         {
             t.Cancel();
             if (t.Policy is not null) t.Policy.Status = PolicyStatus.Cancelled;
         });
+        await evaluation.ForgetAsync(id);
+        return result;
+    }
 
     /// <summary>Le chauffeur déclare le départ.</summary>
     [Authorize(Roles = Roles.Driver)]

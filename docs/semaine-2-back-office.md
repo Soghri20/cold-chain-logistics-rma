@@ -1,6 +1,6 @@
 # Semaine 2 — Back-office ColdChain
 
-Démarrer FastAPI et l’API .NET selon le [guide de la semaine 1](semaine-1-evaluation.md). Ouvrir `http://localhost:5090/exploitation/` dans le navigateur. Les comptes sont créés au premier démarrage en mode Development. Utiliser le mot de passe propre à chaque compte s’il a été changé sur la base locale.
+Démarrer FastAPI et l’API .NET selon le [guide de la semaine 1](semaine-1-evaluation.md). Ouvrir `http://localhost:5090/exploitation/` dans le navigateur. Les comptes sont créés au premier démarrage en mode Development. Le formulaire est pré-rempli avec `admin` / `admin`, qui ouvre le compte gestionnaire. Saisir `agent` / `admin` pour l’agent d’assurance. Les adresses complètes ci-dessous fonctionnent aussi, avec le mot de passe `admin`.
 
 | Compte | Parcours dans le back-office |
 |---|---|

@@ -3,6 +3,7 @@ using ColdChain.Api.Data;
 using ColdChain.Api.Domain;
 using ColdChain.Api.Domain.Entities;
 using ColdChain.Api.Dtos;
+using ColdChain.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace ColdChain.Api.Controllers;
 
 [ApiController]
 [Route("api/damage-reports")]
-public class DamageReportsController(AppDbContext db) : ControllerBase
+public class DamageReportsController(AppDbContext db, AuditStore audit) : ControllerBase
 {
     [HttpGet]
     public async Task<IEnumerable<DamageReportDto>> List([FromQuery] DamageReportStatus? status, [FromQuery] int? tripId)
@@ -63,6 +64,7 @@ public class DamageReportsController(AppDbContext db) : ControllerBase
         };
         db.DamageReports.Add(report);
         await db.SaveChangesAsync();
+        await audit.RecordIncidentAsync(report, "Submitted", me, Roles.Driver);
 
         var dto = await Project(db.DamageReports.AsNoTracking().Where(r => r.Id == report.Id)).SingleAsync();
         return CreatedAtAction(nameof(Get), new { id = report.Id }, dto);
@@ -81,6 +83,7 @@ public class DamageReportsController(AppDbContext db) : ControllerBase
         report.Status = DamageReportStatus.UnderReview;
         report.ReviewedById = User.GetUserId();
         await db.SaveChangesAsync();
+        await audit.RecordIncidentAsync(report, "UnderReview", report.ReviewedById.Value, Roles.InsuranceAgent);
         return await Project(db.DamageReports.AsNoTracking().Where(r => r.Id == id)).SingleAsync();
     }
 
@@ -99,6 +102,7 @@ public class DamageReportsController(AppDbContext db) : ControllerBase
         report.ReviewNotes = request.ReviewNotes.Trim();
         report.ClosedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
+        await audit.RecordIncidentAsync(report, "Closed", report.ReviewedById.Value, Roles.InsuranceAgent);
         return await Project(db.DamageReports.AsNoTracking().Where(r => r.Id == id)).SingleAsync();
     }
 

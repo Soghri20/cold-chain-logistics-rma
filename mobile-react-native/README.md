@@ -12,12 +12,7 @@ npm run typecheck
 npm run web -- --localhost --port 8081
 ```
 
-Ouvrir [l’application chauffeur](http://localhost:8081/). Le compte de démo est `driver@coldchain.local`. Utiliser le mot de passe actuel du compte. Pour une base de démo dont le mot de passe chauffeur est encore celui du peuplement initial, la commande suivante affiche uniquement ce mot de passe :
-
-```powershell
-dotnet user-secrets list --project ..\backend-dotnet\ColdChain.Api |
-    Select-String '^Seed:DefaultPassword = '
-```
+Ouvrir [l’application chauffeur](http://localhost:8081/). En développement, le formulaire est pré-rempli avec `admin` / `admin`, qui ouvre le compte de démo `driver@coldchain.local`. Sous Windows PowerShell 5.1, remplacer `npm run web -- ...` par `npx.cmd expo start --web --localhost --port 8081`.
 
 | Cible | Accès à l’API .NET |
 |---|---|

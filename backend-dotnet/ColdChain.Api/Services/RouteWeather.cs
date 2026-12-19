@@ -6,9 +6,29 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace ColdChain.Api.Services;
 
 public sealed class RouteWeather(
-    IHttpClientFactory clients, IConfiguration configuration, IWebHostEnvironment environment)
+    IHttpClientFactory clients, IConfiguration configuration, IWebHostEnvironment environment,
+    RedisCache cache, ILogger<RouteWeather> logger)
 {
+    // Open-Meteo actualise ses prévisions toutes les heures.
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(1);
+
     public async Task<WeatherSnapshot> GetAsync(
+        string origin, string destination, DateTime departure, decimal durationHours, CancellationToken cancellationToken)
+    {
+        var key = RedisCache.WeatherKey(origin, destination, departure, durationHours);
+        var cached = await cache.GetAsync<WeatherSnapshot>(key);
+        if (cached is not null)
+        {
+            logger.LogInformation("Météo servie par Redis ({Key})", key);
+            return cached;
+        }
+
+        var forecast = await FetchAsync(origin, destination, departure, durationHours, cancellationToken);
+        await cache.SetAsync(key, forecast, CacheDuration);
+        return forecast;
+    }
+
+    private async Task<WeatherSnapshot> FetchAsync(
         string origin, string destination, DateTime departure, decimal durationHours, CancellationToken cancellationToken)
     {
         if (configuration["Weather:Mode"] == "Demo")
