@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using MongoDB.Driver;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,13 +40,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
-// 5 tentatives de connexion par minute et par adresse IP.
+// Tentatives de connexion par minute et par adresse IP : 5 par défaut, relevé en Development
+// (appsettings.Development.json) pour les démonstrations où plusieurs comptes se connectent.
+var loginPerMinute = builder.Configuration.GetValue("RateLimit:LoginPerMinute", 5);
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = loginPerMinute, Window = TimeSpan.FromMinutes(1) }));
 });
 
 builder.Services.AddHttpClient("geocoding", client =>
@@ -63,6 +67,39 @@ builder.Services.AddHttpClient("risk", client =>
     client.BaseAddress = new Uri($"{baseUrl.TrimEnd('/')}/");
     client.Timeout = TimeSpan.FromSeconds(8);
 });
+// --- Redis (cache météo et évaluations) et MongoDB (audit) ---------------------------------------
+// Les deux sont optionnels : sans chaîne de connexion, ou s’ils sont injoignables, l’API fonctionne
+// avec SQL Server seul. abortConnect=false laisse StackExchange.Redis se reconnecter en arrière-plan.
+var redisConnection = builder.Configuration.GetConnectionString("Redis");
+builder.Services.AddSingleton(services =>
+{
+    IConnectionMultiplexer? redis = null;
+    if (!string.IsNullOrWhiteSpace(redisConnection))
+    {
+        var options = ConfigurationOptions.Parse(redisConnection);
+        options.AbortOnConnectFail = false;
+        options.ConnectTimeout = 2000;
+        options.SyncTimeout = options.AsyncTimeout = 2000;
+        redis = ConnectionMultiplexer.Connect(options);
+    }
+    return new RedisCache(redis, services.GetRequiredService<ILogger<RedisCache>>());
+});
+
+var mongoConnection = builder.Configuration.GetConnectionString("MongoDb");
+builder.Services.AddSingleton(services =>
+{
+    IMongoDatabase? database = null;
+    if (!string.IsNullOrWhiteSpace(mongoConnection))
+    {
+        var url = MongoUrl.Create(mongoConnection);
+        var settings = MongoClientSettings.FromUrl(url);
+        settings.ServerSelectionTimeout = TimeSpan.FromSeconds(2);
+        settings.ConnectTimeout = TimeSpan.FromSeconds(2);
+        database = new MongoClient(settings).GetDatabase(url.DatabaseName ?? "coldchain");
+    }
+    return new AuditStore(database, services.GetRequiredService<ILogger<AuditStore>>());
+});
+
 builder.Services.AddScoped<RouteWeather>();
 builder.Services.AddScoped<TripEvaluation>();
 
@@ -106,6 +143,12 @@ if (app.Environment.IsDevelopment())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await DevDataSeeder.SeedAsync(db, app.Configuration, app.Logger);
 }
+
+await app.Services.GetRequiredService<AuditStore>().EnsureIndexesAsync();
+var redisCache = app.Services.GetRequiredService<RedisCache>();
+app.Logger.LogInformation("Redis : {State} · MongoDB : {Mongo}",
+    !redisCache.Enabled ? "désactivé" : redisCache.IsConnected ? "connecté" : "injoignable (cache ignoré)",
+    app.Services.GetRequiredService<AuditStore>().Enabled ? "configuré" : "désactivé");
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();

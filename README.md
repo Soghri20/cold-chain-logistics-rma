@@ -14,7 +14,7 @@ et des prévisions météo.
 
 ## Commencer ici
 
-Le [guide de passation](docs/passation-coldchain.md) couvre le démarrage sur un nouveau poste, les comptes de démo, le parcours Casablanca → Marrakech et les dossiers à modifier. Le [cahier des charges (PDF)](docs/Cahier-des-charges-ColdChain.pdf) décrit le MVP et propose une répartition à quatre. Le [sommaire](docs/README.md) regroupe les guides par composant.
+Le [guide de passation](docs/passation-coldchain.md) couvre le démarrage sur un nouveau poste, les comptes de démo, le parcours Casablanca → Marrakech et les dossiers à modifier. Le [cahier des charges (PDF)](docs/Cahier-des-charges-ColdChain.pdf) décrit le MVP et propose une répartition à quatre. Le [sommaire](docs/README.md) regroupe les guides par composant. Le guide [Redis, MongoDB et connexion de démo](docs/redis-mongodb-connexion-demo.md) décrit le cache, l’audit et les comptes `admin` / `admin`.
 
 ## Rôles
 
@@ -43,7 +43,7 @@ cd backend-dotnet/ColdChain.Api
 
 # Secrets de développement (jamais dans appsettings ni dans git)
 dotnet user-secrets set "Jwt:Key" "<au moins 32 caractères aléatoires>"
-dotnet user-secrets set "Seed:DefaultPassword" "<mot de passe des comptes de démo>"
+dotnet user-secrets set "Seed:DefaultPassword" "admin"   # mot de passe des comptes de démo
 
 cd ..
 dotnet tool restore
@@ -57,6 +57,11 @@ dotnet run --launch-profile http
 En environnement Development, si la table `Users` est vide, trois comptes de démonstration sont
 créés avec le mot de passe `Seed:DefaultPassword` : `manager@coldchain.local`,
 `driver@coldchain.local`, `agentassurance@coldchain.local` (plus deux véhicules).
+
+Sur le poste de développement, les écrans de connexion sont pré-remplis avec `admin` / `admin` :
+`admin` ouvre le gestionnaire dans le back-office et le chauffeur dans Expo, `agent` ouvre l’agent
+d’assurance dans le back-office. La limite de connexion est de 30 tentatives par minute en Development
+(5 ailleurs).
 
 Pour utiliser le SQL Server du `docker-compose.yml` plutôt qu'une instance locale :
 
@@ -86,9 +91,18 @@ dotnet user-secrets set "ConnectionStrings:SqlServer" \
 | `GET /api/insurance/quotes`, `GET /api/insurance/policies[/{id}[/verify]]` | FleetManager, InsuranceAgent |
 | `GET /api/insurance/quotes/{id}/evaluation` | FleetManager, InsuranceAgent |
 | `POST /api/insurance/quotes/{id}/subscribe` | FleetManager |
+| `GET /api/trips/{id}/risk` (Redis, en-tête `X-Cache`) | FleetManager, InsuranceAgent |
+| `GET /api/audit/risk-assessments?tripId=`, `GET /api/audit/incidents?damageReportId=&tripId=` (MongoDB) | FleetManager, InsuranceAgent |
 
 Règles notables : rien n'est supprimé physiquement (désactivation / annulation), une seule police
 par trajet (index unique), un trajet assuré ou démarré n'est plus modifiable, et chaque police
 porte une empreinte SHA-256 de ses champs contractuels, vérifiable via `/verify`.
 
-L’évaluation utilise Open-Meteo ou le scénario météo local de démonstration, puis appelle FastAPI. SQL Server conserve la cotation et les entrées de l’évaluation. Le cache Redis et l’audit MongoDB restent prévus au cahier des charges.
+L’évaluation utilise Open-Meteo ou le scénario météo local de démonstration, puis appelle FastAPI. SQL Server conserve la cotation et les entrées de l’évaluation. Redis met en cache la météo (`weather:{origine}:{destination}:{départ}+{durée}h`, 1 h) et la dernière évaluation de chaque trajet (`risk:trip:{tripId}`, jusqu’à l’expiration de la cotation). MongoDB conserve chaque évaluation ML (`ml_risk_assessments`) et chaque étape des dossiers d’avarie (`incident_audit_logs`).
+
+Les deux sont optionnels : chaînes `ConnectionStrings:Redis` (`localhost:6379`) et `ConnectionStrings:MongoDb` (`mongodb://localhost:27017/coldchain`). S’ils sont arrêtés, l’API continue avec SQL Server seul et journalise un avertissement. Pour le MongoDB du `docker-compose.yml`, utiliser le port 27018 :
+
+```bash
+docker compose up -d redis mongodb
+dotnet user-secrets set "ConnectionStrings:MongoDb" "mongodb://localhost:27018/coldchain"
+```

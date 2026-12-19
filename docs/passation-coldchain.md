@@ -6,7 +6,12 @@ Ce guide permet à un nouveau membre de démarrer sur une base locale vide, de j
 
 Le parcours Windows utilise le SDK .NET 10, SQL Server Express (instance `SQLEXPRESS`), Python 3.12, Node.js 24 et PowerShell 7.
 
-Ouvrir trois terminaux à la racine du dépôt cloné.
+Ouvrir trois terminaux à la racine du dépôt cloné. Démarrer d’abord Redis (cache) avec Docker. MongoDB (audit) utilise le service Windows sur le port 27017, ou le conteneur du `docker-compose.yml` (voir le [guide Redis et MongoDB](redis-mongodb-connexion-demo.md)). Les deux sont optionnels.
+
+```powershell
+$env:MSSQL_SA_PASSWORD = 'Inutilise-Ici1!'   # exigé par docker-compose.yml
+docker compose up -d redis
+```
 
 **Terminal 1 · service de risque**
 
@@ -14,6 +19,7 @@ Ouvrir trois terminaux à la racine du dépôt cloné.
 Set-Location .\ml-service-python
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe model.py   # jeu de données et modèle .joblib
 .\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -29,7 +35,7 @@ $env:Weather__Mode = 'Demo'
 
 # À faire une fois par poste de développement
 $jwt = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-$demoPassword = Read-Host 'Choisir le mot de passe local des comptes de démo' -MaskInput
+$demoPassword = 'admin'   # mot de passe local des trois comptes de démo
 dotnet user-secrets set 'Jwt:Key' $jwt --project .\ColdChain.Api
 dotnet user-secrets set 'Seed:DefaultPassword' $demoPassword --project .\ColdChain.Api
 
@@ -38,13 +44,13 @@ dotnet tool run dotnet-ef database update --project .\ColdChain.Api
 dotnet run --project .\ColdChain.Api --launch-profile http
 ```
 
-Au premier lancement sur une base vide, l’API crée trois comptes, deux véhicules et les migrations insèrent le référentiel de cargaisons. Le mot de passe saisi pendant l’installation sert aux trois comptes de la nouvelle base. Sur une ancienne base, utiliser les mots de passe déjà attribués. Si une base d’une version précédente contient des données à conserver, suivre la procédure de migration dans le [guide de l’évaluation](semaine-1-evaluation.md#démarrer-sur-windows).
+Au premier lancement sur une base vide, l’API crée trois comptes, deux véhicules et les migrations insèrent le référentiel de cargaisons. Le mot de passe `admin` sert aux trois comptes de la nouvelle base, et les écrans de connexion sont pré-remplis avec `admin` / `admin`. Sur une ancienne base, utiliser les mots de passe déjà attribués. Si une base d’une version précédente contient des données à conserver, suivre la procédure de migration dans le [guide de l’évaluation](semaine-1-evaluation.md#démarrer-sur-windows).
 
-| Interface | Compte de démo |
-|---|---|
-| [Back-office gestionnaire](http://localhost:5090/exploitation/) | `manager@coldchain.local` |
-| [Back-office assurance](http://localhost:5090/exploitation/) | `agentassurance@coldchain.local` |
-| [Application chauffeur](http://localhost:8081/) | `driver@coldchain.local` |
+| Interface | Compte de démo | Saisie rapide |
+|---|---|---|
+| [Back-office gestionnaire](http://localhost:5090/exploitation/) | `manager@coldchain.local` | `admin` / `admin` |
+| [Back-office assurance](http://localhost:5090/exploitation/) | `agentassurance@coldchain.local` | `agent` / `admin` |
+| [Application chauffeur](http://localhost:8081/) | `driver@coldchain.local` | `admin` / `admin` |
 | [Swagger .NET](http://localhost:5090/swagger) | Jeton JWT du rôle à tester |
 
 Le mode météo `Demo` fournit une prévision fixe pour Casablanca ↔ Marrakech. Pour essayer Open-Meteo, arrêter l’API, exécuter `Remove-Item Env:Weather__Mode`, puis relancer `dotnet run` avec le même profil. Le [guide de l’évaluation](semaine-1-evaluation.md) couvre aussi les règles de cotation et les erreurs météo.
@@ -57,6 +63,8 @@ npm ci
 npm run typecheck
 npm run web -- --localhost --port 8081
 ```
+
+Sous Windows PowerShell 5.1, `npm run web -- ...` perd ses options : lancer plutôt `npx.cmd expo start --web --localhost --port 8081`.
 
 Ouvrir l’[application chauffeur](http://localhost:8081/). Le [guide Expo](../mobile-react-native/README.md) indique les adresses de l’API pour un émulateur ou un téléphone. Le parcours web local utilise le port 8081 et l’API .NET sur le port 5090.
 
@@ -73,7 +81,7 @@ Ouvrir l’[application chauffeur](http://localhost:8081/). Le [guide Expo](../m
 | Dossier | Responsabilité |
 |---|---|
 | `backend-dotnet/ColdChain.Api/Controllers/` | Authentification, rôles, API trajets, polices et déclarations |
-| `backend-dotnet/ColdChain.Api/Services/` | Intégration météo et ML, calcul de la prime, empreinte et verrou par trajet |
+| `backend-dotnet/ColdChain.Api/Services/` | Intégration météo et ML, calcul de la prime, empreinte, verrou par trajet, cache Redis et audit MongoDB |
 | `backend-dotnet/ColdChain.Api/Data/` | Modèle EF Core, migrations et données de démo |
 | `backend-dotnet/ColdChain.Api/wwwroot/exploitation/` | Connexion web, registre, fiches et traitement des déclarations |
 | `ml-service-python/` | Jeu de données synthétique, entraînement, facteurs explicatifs et service FastAPI |
@@ -84,5 +92,5 @@ Le gestionnaire enregistre la planification dans SQL Server. L’évaluation ré
 ## État du MVP et travail en équipe
 
 - Le parcours complet a été exécuté dans le back-office et Expo Web. Les bundles Android et iOS ont été générés. La recette sur un appareil physique reste à faire.
-- Le modèle et le tarif servent à la démo universitaire. Redis et MongoDB restent des extensions. SQL Server couvre la persistance et la traçabilité du MVP.
+- Le modèle et le tarif servent à la démo universitaire. SQL Server reste la source de vérité. Redis (cache météo et évaluations) et MongoDB (audit des évaluations et des dossiers d’avarie) sont branchés mais optionnels : l’API fonctionne sans eux.
 - Ouvrir une branche par tâche, décrire le test dans la demande de fusion et faire relire par un autre membre. Mettre à jour le guide concerné si une commande, un contrat ou un écran change. Les paramètres locaux restent dans les secrets .NET ou les fichiers d’environnement ignorés par Git.

@@ -26,11 +26,11 @@ $env:ASPNETCORE_ENVIRONMENT = 'Development'
 $env:ConnectionStrings__SqlServer = 'Server=lpc:.\SQLEXPRESS;Database=ColdChain;Trusted_Connection=True;TrustServerCertificate=True'
 ```
 
-Sur une nouvelle installation, initialiser les secrets locaux avant la première exécution. Le mot de passe saisi servira aux trois comptes de démo lors du premier démarrage sur une base vide.
+Sur une nouvelle installation, initialiser les secrets locaux avant la première exécution. Le mot de passe choisi (`admin` pour la démo locale) servira aux trois comptes de démo lors du premier démarrage sur une base vide.
 
 ```powershell
 $jwt = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-$demoPassword = Read-Host 'Mot de passe des comptes de démo' -MaskInput
+$demoPassword = 'admin'
 dotnet user-secrets set 'Jwt:Key' $jwt --project .\ColdChain.Api
 dotnet user-secrets set 'Seed:DefaultPassword' $demoPassword --project .\ColdChain.Api
 ```
@@ -99,7 +99,7 @@ L’application Expo peut réutiliser `POST /api/auth/login`, puis appeler `GET 
 
 `model.py` génère 5 000 observations synthétiques avec une graine fixe. Les classes sont issues d’un mécanisme simulé de Bernoulli dont les paramètres dépendent de la météo, de la durée, du véhicule et de la cargaison. La régression logistique est entraînée sur 80 % des observations, avec un scaler ajusté sur ces mêmes données, puis évaluée sur 20 % via le ROC-AUC. Les facteurs affichés sont les trois plus grandes contributions positives au score linéaire, relatives à la moyenne du jeu d’entraînement. Les performances mesurent uniquement la qualité sur les données synthétiques. La prévision de température extérieure sert d’indicateur de risque, et la température de la cargaison reste inconnue.
 
-Chaque cotation conserve sa probabilité, sa météo et sa prime en colonnes SQL. La migration `AddQuoteEvaluationSnapshot` ajoute un JSON nullable avec la provenance météo, les entrées du modèle, sa version, les facteurs et les paramètres du tarif. Cela permet de comparer deux évaluations et d’expliquer pourquoi une police est associée à une prime donnée. Redis et MongoDB restent des intégrations prévues pour le cache et l’audit documentaire.
+Chaque cotation conserve sa probabilité, sa météo et sa prime en colonnes SQL. La migration `AddQuoteEvaluationSnapshot` ajoute un JSON nullable avec la provenance météo, les entrées du modèle, sa version, les facteurs et les paramètres du tarif. Cela permet de comparer deux évaluations et d’expliquer pourquoi une police est associée à une prime donnée. Chaque évaluation est aussi copiée dans la collection MongoDB `ml_risk_assessments`, et son résultat est mis en cache dans Redis sous `risk:trip:{tripId}`.
 
 ```sql
 SELECT Id, TripId, SpoilageProbability, RiskLevel, DynamicPremiumMad,

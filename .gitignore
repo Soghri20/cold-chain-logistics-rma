@@ -25,3 +25,7 @@ dist/
 Thumbs.db
 .idea/
 .vscode/
+
+# Artefacts ML régénérés par python model.py
+ml-service-python/data/
+ml-service-python/artifacts/

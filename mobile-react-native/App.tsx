@@ -33,8 +33,9 @@ export default function App() {
 }
 
 function SignIn({ notice, signedIn }: { notice: string; signedIn: (session: Session) => void }) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  // En développement, « admin / admin » est pré-rempli et ouvre le compte chauffeur de démo.
+  const [email, setEmail] = useState(__DEV__ ? 'admin' : '');
+  const [password, setPassword] = useState(__DEV__ ? 'admin' : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -47,7 +48,8 @@ function SignIn({ notice, signedIn }: { notice: string; signedIn: (session: Sess
     }
     setBusy(true);
     try {
-      const session = await login(email, password);
+      const account = __DEV__ && email.trim().toLowerCase() === 'admin' ? 'driver@coldchain.local' : email;
+      const session = await login(account, password);
       if (session.user.role !== 'Driver') {
         setError('Connectez-vous avec un compte chauffeur.');
         return;

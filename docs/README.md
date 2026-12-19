@@ -8,3 +8,4 @@
 - [Semaine 2 – back-office, parcours et soutenance](semaine-2-back-office.md)
 - [Semaine 3 – application Expo et parcours chauffeur](semaine-3-chauffeur.md)
 - [Interface web et Expo](interface-coldchain.md)
+- [Redis, MongoDB, modèle ML et connexion de démo](redis-mongodb-connexion-demo.md)

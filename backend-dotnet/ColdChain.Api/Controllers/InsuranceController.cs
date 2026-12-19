@@ -17,7 +17,7 @@ namespace ColdChain.Api.Controllers;
 [ApiController]
 [Route("api/insurance")]
 [Authorize(Roles = Roles.ManagerOrInsuranceAgent)]
-public class InsuranceController(AppDbContext db) : ControllerBase
+public class InsuranceController(AppDbContext db, TripEvaluation evaluation) : ControllerBase
 {
     [HttpGet("quotes")]
     public async Task<IEnumerable<InsuranceQuoteDto>> ListQuotes([FromQuery] int? tripId, [FromQuery] QuoteStatus? status)
@@ -94,6 +94,8 @@ public class InsuranceController(AppDbContext db) : ControllerBase
             return Problem(statusCode: StatusCodes.Status409Conflict, title: "Ce trajet a déjà une police.");
         }
         await tx.CommitAsync();
+        // La cotation en cache est désormais « Accepted » côté SQL.
+        await evaluation.ForgetAsync(quote.TripId);
 
         return CreatedAtAction(nameof(GetPolicy), new { id = policy.Id }, await LoadPolicy(policy.Id));
     }
