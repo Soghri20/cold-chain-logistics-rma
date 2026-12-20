@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Modal, Platform, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { errorMessage, type DriverApi, type Trip } from './api';
+import { MotionPanel } from './motion';
 import { TripScreen } from './TripScreen';
 import {
-  Avatar, Brand, Button, Glass, GroupLabel, Guide, Icon, IconButton, Loading, Message, QuickActions, Route, SearchPill, Status, TopBar,
-  colors, formatDate, images, styles, tripStates, tripTone, type QuickAction
+  Avatar, Brand, Guide, Icon, IconButton, Loading, Message, QuickActions, RouteBanner, Status, TopBar,
+  colors, formatDate, images, styles, tripStates, tripTone, type IconName, type QuickAction
 } from './ui';
 
 const guideSteps: [string, string][] = [
-  ['Démarrer', 'Ouvrez le trajet et confirmez le départ quand le camion quitte le quai'],
-  ['Livrer', 'À l’arrivée, confirmez la livraison de la cargaison'],
-  ['Déclarer', 'En cas d’avarie ou d’incident, décrivez ce qui s’est passé ; l’agent d’assurance vous répond dans la fiche du trajet']
+  ['Démarrer', 'Confirmez le départ quand le camion quitte le quai.'],
+  ['Livrer', 'Confirmez la remise de la cargaison à l’arrivée.'],
+  ['Déclarer', 'Décrivez l’avarie dans la fiche du trajet. La conclusion de l’agent d’assurance y apparaîtra.']
 ];
 
-// Action attendue du chauffeur pour un trajet, affichée sur sa carte
-const nextAction = (trip: Trip) =>
-  trip.status === 'Planned' ? 'Démarrer le trajet' : trip.status === 'InTransit' ? 'Confirmer la livraison' : null;
+type Queue = 'active' | 'history';
 
 export function DriverWorkspace({ api, name, logout }: { api: DriverApi; name: string; logout: () => void }) {
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -24,7 +24,7 @@ export function DriverWorkspace({ api, name, logout }: { api: DriverApi; name: s
   const [error, setError] = useState('');
   const [palette, setPalette] = useState(false);
   const [account, setAccount] = useState(false);
-  const [finishedOpen, setFinishedOpen] = useState(false);
+  const [queue, setQueue] = useState<Queue>('active');
   const [context, setContext] = useState<QuickAction[]>([]);
 
   useEffect(() => {
@@ -39,7 +39,6 @@ export function DriverWorkspace({ api, name, logout }: { api: DriverApi; name: s
     return () => { active = false; };
   }, [api]);
 
-  // Ctrl K / ⌘ K ouvre les actions rapides dans la version web
   useEffect(() => {
     if (Platform.OS !== 'web') return undefined;
     const onKey = (event: KeyboardEvent) => {
@@ -70,10 +69,27 @@ export function DriverWorkspace({ api, name, logout }: { api: DriverApi; name: s
     setSelected((current) => current?.id === updated.id ? updated : current);
   }
 
+  function showQueue(next: Queue) {
+    setAccount(false);
+    setSelected(null);
+    setQueue(next);
+  }
+
+  const byDeparture = (a: Trip, b: Trip) => Date.parse(a.plannedDepartureUtc) - Date.parse(b.plannedDepartureUtc);
+  const inTransit = trips.filter((trip) => trip.status === 'InTransit').sort(byDeparture);
+  const planned = trips.filter((trip) => trip.status === 'Planned').sort(byDeparture);
+  const history = trips.filter((trip) => trip.status === 'Delivered' || trip.status === 'Cancelled').sort((a, b) => byDeparture(b, a));
+  const featured = inTransit[0] ?? planned[0];
+  const featuredLabel = featured?.status === 'InTransit' ? 'Tournée en cours'
+    : featured && Date.parse(featured.plannedDepartureUtc) < Date.now() ? 'Départ en attente' : 'Prochain départ';
+  const remaining = [...inTransit, ...planned].filter((trip) => trip.id !== featured?.id);
+  const displayed = queue === 'active' ? remaining : history;
+
   const actions: QuickAction[] = [
     ...context,
-    ...(selected ? [{ key: 'back', group: 'Actions', icon: 'truck' as const, label: 'Mes trajets', run: () => setSelected(null) }] : []),
-    { key: 'refresh', group: 'Actions', icon: 'refresh', label: 'Actualiser les trajets', run: () => { setSelected(null); void refresh(); } },
+    { key: 'active', group: 'Navigation', icon: 'truck', label: 'Mes tournées', run: () => showQueue('active') },
+    { key: 'history', group: 'Navigation', icon: 'book', label: 'Historique des trajets', run: () => showQueue('history') },
+    { key: 'refresh', group: 'Actions', icon: 'refresh', label: 'Actualiser les trajets', run: () => { void refresh(); } },
     ...trips.map((trip) => ({
       key: 'trip-' + trip.id, group: 'Trajets', icon: 'truck' as const, label: trip.origin + ' → ' + trip.destination,
       meta: '#' + trip.id + ' · ' + tripStates[trip.status], keywords: trip.vehiclePlate + ' ' + trip.cargoCategoryLabel + ' ' + trip.id,
@@ -85,16 +101,20 @@ export function DriverWorkspace({ api, name, logout }: { api: DriverApi; name: s
   const overlays = <>
     <QuickActions visible={palette} onClose={() => setPalette(false)} actions={actions} />
     <Modal visible={account} transparent animationType="fade" onRequestClose={() => setAccount(false)}>
-      <Pressable style={styles.scrim} onPress={() => setAccount(false)} accessibilityLabel="Fermer le menu du compte" />
-      <View style={{ position: 'absolute', top: 76, right: 12, width: 240 }}>
-        <Glass strong style={{ padding: 8, gap: 4, borderRadius: 16 }}>
-          <View style={{ padding: 8, gap: 2 }}>
-            <Text style={styles.rowTitle}>{name}</Text>
-            <Text style={styles.note}>Chauffeur</Text>
+      <View style={local.modal}>
+        <Pressable style={styles.scrim} onPress={() => setAccount(false)} accessibilityLabel="Fermer le menu du compte" />
+        <SafeAreaView edges={['bottom']} style={local.sheet} accessibilityViewIsModal>
+          <View style={local.sheetHeader}>
+            <View style={styles.grow}>
+              <Text accessibilityRole="header" style={styles.subtitle}>{name}</Text>
+              <Text style={styles.muted}>Compte chauffeur</Text>
+            </View>
+            <IconButton icon="x" label="Fermer" onPress={() => setAccount(false)} />
           </View>
-          <View style={styles.separator} />
-          <Button quiet icon="logout" onPress={() => { setAccount(false); logout(); }}>Se déconnecter</Button>
-        </Glass>
+          <MenuRow icon="truck" label="Mes tournées" onPress={() => showQueue('active')} />
+          <MenuRow icon="book" label="Historique des trajets" onPress={() => showQueue('history')} />
+          <MenuRow icon="logout" label="Se déconnecter" onPress={logout} />
+        </SafeAreaView>
       </View>
     </Modal>
   </>;
@@ -107,69 +127,99 @@ export function DriverWorkspace({ api, name, logout }: { api: DriverApi; name: s
     </>;
   }
 
-  const inTransit = trips.filter((trip) => trip.status === 'InTransit');
-  const planned = trips.filter((trip) => trip.status === 'Planned');
-  const finished = trips.filter((trip) => trip.status === 'Delivered' || trip.status === 'Cancelled');
+  return <>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} stickyHeaderIndices={[0]}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />}>
+      <TopBar left={<Brand />} right={<>
+        <IconButton icon="search" label="Rechercher un trajet" onPress={() => setPalette(true)} />
+        <Avatar name={name} onPress={() => setAccount(true)} />
+      </>} />
 
-  const card = (trip: Trip) => {
-    const next = nextAction(trip);
-    return (
-      <Pressable key={trip.id} accessibilityRole="button" accessibilityHint="Ouvre la fiche du trajet"
-        accessibilityLabel={trip.origin + ' vers ' + trip.destination + ', trajet ' + trip.id + ', ' + tripStates[trip.status] + (next ? ', prochaine étape : ' + next : '')}
-        onPress={() => setSelected(trip)}>
-        {({ pressed }) => (
-          <Glass style={[styles.card, pressed && styles.cardPressed]}>
-            <View style={styles.top}>
-              <Text style={styles.meta}>{'Trajet #' + trip.id + ' · ' + trip.vehiclePlate}</Text>
-              <Status tone={tripTone(trip.status)}>{tripStates[trip.status]}</Status>
-            </View>
-            <Route origin={trip.origin} destination={trip.destination} />
-            <View style={styles.separator} />
-            <View style={styles.top}>
-              <Text style={styles.muted}>{formatDate(trip.plannedDepartureUtc)}</Text>
-              {next ? <View style={[styles.status, { gap: 6 }]}>
-                <Icon name="send" size={14} color={colors.accent} />
-                <Text style={[styles.statusText, { color: colors.accent }]}>{next}</Text>
-              </View> : <Text style={styles.meta}>{trip.cargoCategoryLabel}</Text>}
-            </View>
-          </Glass>
-        )}
-      </Pressable>
-    );
-  };
+      <View style={local.headingRow}>
+        <Text accessibilityRole="header" style={styles.heading}>Mes tournées</Text>
+        <IconButton icon="refresh" label="Actualiser les trajets" disabled={refreshing} onPress={refresh} />
+      </View>
 
-  return (
-    <>
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content} stickyHeaderIndices={[0]}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} />}>
-        <TopBar left={<Brand />} right={<>
-          <SearchPill onPress={() => setPalette(true)} />
-          <Avatar name={name} onPress={() => setAccount(true)} />
-        </>} />
-        <View style={[styles.top, { marginTop: 12, alignItems: 'flex-end' }]}>
-          <View style={{ gap: 4, flexShrink: 1 }}>
-            <Text accessibilityRole="header" style={styles.heading}>Mes trajets</Text>
-            <Text style={styles.muted}>{name + ' · ' + (trips.length === 1 ? '1 trajet affecté' : trips.length + ' trajets affectés')}</Text>
-          </View>
-          <IconButton icon="refresh" label="Actualiser les trajets" disabled={refreshing} onPress={refresh} />
+      <View accessibilityRole="tablist" accessibilityLabel="Liste des trajets" style={local.tabs}>
+        <QueueTab label="En service" count={inTransit.length + planned.length} selected={queue === 'active'} onPress={() => setQueue('active')} />
+        <QueueTab label="Historique" count={history.length} selected={queue === 'history'} onPress={() => setQueue('history')} />
+      </View>
+
+      <Message error>{error}</Message>
+      {refreshing && !trips.length ? <Loading /> : null}
+
+      <MotionPanel key={queue} direction={queue === 'history' ? 'forward' : 'back'}>
+        <View style={local.queueContent}>
+          {queue === 'active' && featured ? <RouteBanner trip={featured}
+            label={featuredLabel}
+            action={featured.status === 'InTransit' ? 'Reprendre le trajet' : 'Ouvrir la fiche de départ'}
+            onOpen={() => setSelected(featured)} /> : null}
+
+          {displayed.length ? <View style={local.list}>
+            {queue === 'active' ? <Text accessibilityRole="header" style={local.listHeading}>Autres trajets</Text> : null}
+            {displayed.map((trip) => <Pressable key={trip.id} accessibilityRole="button"
+              accessibilityLabel={trip.origin + ' vers ' + trip.destination + ', trajet ' + trip.id + ', ' + tripStates[trip.status]}
+              onPress={() => setSelected(trip)} style={({ pressed }) => [local.tripRow, pressed && local.pressed]}>
+              <View style={local.tripIcon}><Icon name="truck" color={colors.accent} /></View>
+              <View style={[styles.grow, local.tripBody]}>
+                <Text style={styles.rowTitle}>{trip.origin + ' → ' + trip.destination}</Text>
+                <Text style={styles.note}>{formatDate(trip.plannedDepartureUtc) + ' · ' + trip.vehiclePlate}</Text>
+                <View style={local.rowMeta}>
+                    <Status tone={tripTone(trip.status)}>{tripStates[trip.status]}</Status>
+                    <Text style={styles.meta}>{'#' + trip.id}</Text>
+                  </View>
+              </View>
+              <Icon name="chevron-left" size={16} style={local.arrow} />
+            </Pressable>)}
+          </View> : null}
+
+          {!refreshing && !error && (queue === 'active' ? !featured : !history.length) ? (
+            <Text style={local.empty}>{queue === 'active' ? 'Aucun trajet en service.' : 'Aucun trajet terminé ou annulé.'}</Text>
+          ) : null}
+          {queue === 'active' ? <Guide title="Aide chauffeur" steps={guideSteps} image={images.cab} /> : null}
         </View>
-        <Guide title="Démarrer, livrer, déclarer" steps={guideSteps} image={images.truck} />
-        <Message error>{error}</Message>
-        {refreshing && !trips.length ? <Loading /> : null}
-        {!refreshing && !error && !trips.length ? <Text style={styles.muted}>Aucun trajet ne vous est affecté</Text> : null}
-        {inTransit.length ? <GroupLabel count={inTransit.length}>En cours</GroupLabel> : null}
-        {inTransit.map(card)}
-        {planned.length ? <GroupLabel count={planned.length}>À démarrer</GroupLabel> : null}
-        {planned.map(card)}
-        {finished.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: finishedOpen }}
-          accessibilityLabel={'Trajets terminés, ' + finished.length} onPress={() => setFinishedOpen(!finishedOpen)}
-          style={({ pressed }) => [styles.top, { minHeight: 44, borderRadius: 10, paddingRight: 8 }, pressed && styles.rowPressed]}>
-          <GroupLabel count={finished.length}>Terminés</GroupLabel>
-          <Icon name="chevron-down" style={[{ marginTop: 8 }, finishedOpen && styles.flipped]} />
-        </Pressable> : null}
-        {finishedOpen ? finished.map(card) : null}
-      </ScrollView>
-      {overlays}
-    </>
-  );
+      </MotionPanel>
+    </ScrollView>
+    {overlays}
+  </>;
 }
+
+function QueueTab({ label, count, selected, onPress }: { label: string; count: number; selected: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={label + ', ' + count + ' trajets'}
+    onPress={onPress} style={({ pressed }) => [local.tab, selected && local.tabSelected, pressed && !selected && local.pressed]}>
+    <Text style={[local.tabLabel, selected && local.tabLabelSelected]}>{label}</Text>
+    <Text style={[local.tabCount, selected && local.tabLabelSelected]}>{count}</Text>
+  </Pressable>;
+}
+
+function MenuRow({ label, icon, onPress }: { label: string; icon: IconName; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [local.menuRow, pressed && local.pressed]}>
+    <Icon name={icon} />
+    <Text style={[styles.rowTitle, styles.grow]}>{label}</Text>
+    <Icon name="chevron-left" size={16} style={local.arrow} />
+  </Pressable>;
+}
+
+const local = StyleSheet.create({
+  queueContent: { gap: 16 },
+  headingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  tabs: { flexDirection: 'row', gap: 4, backgroundColor: colors.raised, padding: 4, borderRadius: 12 },
+  tab: { flex: 1, flexWrap: 'wrap', minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 8, padding: 8 },
+  tabSelected: { backgroundColor: colors.paper },
+  tabLabel: { color: colors.ink2, fontSize: 14, fontWeight: '600' },
+  tabLabelSelected: { color: colors.accent },
+  tabCount: { color: colors.ink3, fontSize: 12, fontVariant: ['tabular-nums'] },
+  list: { backgroundColor: colors.paper, borderRadius: 16, borderWidth: 1, borderColor: colors.line, overflow: 'hidden' },
+  listHeading: { paddingHorizontal: 16, paddingTop: 12, color: colors.ink2, fontSize: 13, fontWeight: '600' },
+  tripRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  tripBody: { gap: 4 },
+  rowMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  tripIcon: { width: 40, height: 40, borderRadius: 8, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  arrow: { transform: [{ rotate: '180deg' }] },
+  pressed: { backgroundColor: colors.accentSoft },
+  empty: { color: colors.ink2, backgroundColor: colors.paper, borderRadius: 12, padding: 16 },
+  modal: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
+  sheet: { width: '100%', maxWidth: 600, backgroundColor: colors.paper, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 16, paddingTop: 12 },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 8, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line }
+});

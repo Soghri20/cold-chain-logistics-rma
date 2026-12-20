@@ -111,6 +111,10 @@ export function driverApi(token: string, onExpired: () => void) {
 
 export type DriverApi = ReturnType<typeof driverApi>;
 
+export function invalidCredentials(error: unknown) {
+  return error instanceof ApiError && error.status === 401;
+}
+
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Une erreur est survenue.';
 }

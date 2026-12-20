@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Image, Platform, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Platform, ScrollView, Text, View } from 'react-native';
 import { errorMessage, outcomeUnknown, type DamageDraft, type DamageReport, type DriverApi, type Trip } from './api';
 import { DamageForm } from './DamageForm';
 import {
-  Button, CtaButton, Fact, Glass, Icon, IconButton, Message, NextStep, RiskGauge, Route, SearchPill, Status, Step, TopBar,
-  asPercent, claimStates, claimTone, colors, coverageStates, decimal, formatDate, images, risks, styles, tripStates, tripTone,
+  Button, CtaButton, Fact, Surface, Icon, IconButton, Message, NextStep, RiskGauge, RouteBanner, Status, Step, TopBar,
+  asPercent, claimStates, claimTone, colors, coverageStates, decimal, formatDate, risks, styles,
   type QuickAction
 } from './ui';
 
@@ -153,16 +153,17 @@ export function TripScreen({ api, initialTrip, onTripChanged, back, openPalette,
   // Actions rapides propres à ce trajet (la palette est tenue par l’écran « Mes trajets »)
   const handlers = useRef({ transition, refreshTrip, openReport });
   handlers.current = { transition, refreshTrip, openReport };
+  const canTransition = !checking && !busy && !transitionUnconfirmed;
   const canReport = trip.status === 'InTransit' || trip.status === 'Delivered';
   useEffect(() => {
     const items: QuickAction[] = [];
     const meta = 'Trajet #' + tripId;
-    if (trip.status === 'Planned') items.push({ key: 'start', group: 'Ce trajet', icon: 'send', label: 'Démarrer le trajet', meta, run: () => void handlers.current.transition('start') });
-    if (trip.status === 'InTransit') items.push({ key: 'deliver', group: 'Ce trajet', icon: 'send', label: 'Confirmer la livraison', meta, run: () => void handlers.current.transition('deliver') });
-    if (canReport) items.push({ key: 'report', group: 'Ce trajet', icon: 'alert', label: 'Déclarer une avarie ou un incident', meta, run: () => handlers.current.openReport() });
+    if (canTransition && trip.status === 'Planned') items.push({ key: 'start', group: 'Ce trajet', icon: 'send', label: 'Démarrer le trajet', meta, run: () => void handlers.current.transition('start') });
+    if (canTransition && trip.status === 'InTransit') items.push({ key: 'deliver', group: 'Ce trajet', icon: 'send', label: 'Confirmer la livraison', meta, run: () => void handlers.current.transition('deliver') });
+    if (canReport && !checking && !busy) items.push({ key: 'report', group: 'Ce trajet', icon: 'alert', label: 'Déclarer une avarie ou un incident', meta, run: () => handlers.current.openReport() });
     items.push({ key: 'refresh-trip', group: 'Ce trajet', icon: 'refresh', label: 'Actualiser ce trajet', meta, run: () => void handlers.current.refreshTrip() });
     setContext(items);
-  }, [trip.status, canReport, tripId, setContext]);
+  }, [trip.status, canReport, canTransition, checking, busy, tripId, setContext]);
   useEffect(() => () => setContext([]), [setContext]);
 
   if (reportForm) {
@@ -184,29 +185,21 @@ export function TripScreen({ api, initialTrip, onTripChanged, back, openPalette,
       <TopBar left={<Button quiet icon="chevron-left" disabled={busy} onPress={back} label="Retour à mes trajets">Mes trajets</Button>}
         right={<>
           <IconButton icon="refresh" label="Actualiser le trajet" disabled={disabled} onPress={refreshTrip} />
-          <SearchPill onPress={openPalette} />
+          <IconButton icon="search" label="Rechercher et actions rapides" onPress={openPalette} />
         </>} />
 
-      <Glass style={[styles.card, { marginTop: 4 }]}>
-        <Image source={images.truck} style={styles.headerImage} resizeMode="contain" accessibilityIgnoresInvertColors />
-        <View style={styles.top}>
-          <Text style={styles.meta}>{'Trajet #' + tripId + ' · ' + trip.vehiclePlate}</Text>
-          <Status tone={tripTone(trip.status)}>{tripStates[trip.status]}</Status>
-        </View>
-        <Route origin={trip.origin} destination={trip.destination} large heading />
-        <Text style={styles.muted}>{decimal.format(trip.distanceKm) + ' km · ' + decimal.format(trip.estimatedDurationHours) + ' h estimées · ' + trip.cargoCategoryLabel}</Text>
-      </Glass>
+      <RouteBanner trip={trip} />
 
       <Message error>{failure}</Message>
       <Message>{notice}</Message>
 
-      {trip.status === 'Planned' ? <NextStep title="Démarrer le trajet"
+      {trip.status === 'Planned' ? <NextStep title="Départ du quai"
         text={'Départ prévu le ' + formatDate(trip.plannedDepartureUtc) + '. Confirmez quand le camion quitte le quai.'}>
-        <CtaButton label="Démarrer le trajet" winLabel="En route" busy={pendingAction === 'start'} disabled={blocked} onPress={() => transition('start')} />
+        <CtaButton label={pendingAction === 'start' ? 'Enregistrement du départ…' : 'Démarrer le trajet'} busy={pendingAction === 'start'} disabled={blocked} onPress={() => transition('start')} />
       </NextStep> : null}
-      {trip.status === 'InTransit' ? <NextStep title="Confirmer la livraison"
+      {trip.status === 'InTransit' ? <NextStep title="Remise de la cargaison"
         text={'À l’arrivée à ' + trip.destination + ', confirmez la remise de la cargaison'}>
-        <CtaButton label="Confirmer la livraison" winLabel="Livraison réussie" busy={pendingAction === 'deliver'} disabled={blocked} onPress={() => transition('deliver')} />
+        <CtaButton label={pendingAction === 'deliver' ? 'Confirmation en cours…' : 'Confirmer la livraison'} busy={pendingAction === 'deliver'} disabled={blocked} onPress={() => transition('deliver')} />
         {declare}
       </NextStep> : null}
       {trip.status === 'Delivered' ? <NextStep tone="done" title="Trajet livré"
@@ -215,7 +208,7 @@ export function TripScreen({ api, initialTrip, onTripChanged, back, openPalette,
       </NextStep> : null}
       {trip.status === 'Cancelled' ? <NextStep tone="done" title="Trajet annulé" /> : null}
 
-      <Glass style={styles.steps}>
+      <Surface style={styles.steps}>
         <Step number={1} title="Planification" state="done"
           summary={formatDate(trip.plannedDepartureUtc) + ' · ' + trip.cargoCategoryLabel}>
           <Fact label="Départ prévu">{formatDate(trip.plannedDepartureUtc)}</Fact>
@@ -257,7 +250,7 @@ export function TripScreen({ api, initialTrip, onTripChanged, back, openPalette,
             </View> : null}
           </View>)}
         </Step>
-      </Glass>
+      </Surface>
     </ScrollView>
   );
 }

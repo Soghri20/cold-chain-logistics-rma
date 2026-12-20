@@ -1,20 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, LayoutAnimation, Modal, Platform, Pressable, ScrollView,
+  ActivityIndicator, Image, LayoutAnimation, Modal, Platform, Pressable, ScrollView,
   StyleSheet, Text, TextInput, View, type ImageStyle, type StyleProp, type ViewStyle
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import type { RiskLevel } from './api';
+import { MotionPanel, PressFeedback, useReducedMotion } from './motion';
+import type { RiskLevel, Trip } from './api';
 
-// Même direction que le back-office : neutres « ink », un seul accent cobalt, grille de 4,
-// verre dépoli sur un fond de courbes de niveau.
+// La menthe indique les actions. Le bleu nuit structure le trajet et la connexion.
 export const colors = {
-  canvas: '#f1f3f8', paper: '#ffffff', raised: '#f2f4f8',
-  ink: '#111827', ink2: '#4b5565', ink3: '#6b7487',
-  line: 'rgba(17, 24, 39, 0.08)', lineStrong: 'rgba(17, 24, 39, 0.16)',
-  accent: '#1c44d4', accentPressed: '#1736ad', accentSoft: '#eef2fd', accentWash: 'rgba(28, 68, 212, 0.07)',
+  canvas: '#E4ECF2', paper: '#FFFFFF', raised: '#edf1f5',
+  night: '#0B1640', nightInk: '#FFFFFF', nightMuted: '#c5d1e8', mint: '#3DDC97', mintPressed: '#6DE6B2',
+  ink: '#0B1640', ink2: '#40506c', ink3: '#56647c',
+  line: 'rgba(11, 22, 64, 0.08)', lineStrong: 'rgba(11, 22, 64, 0.16)',
+  accent: '#087350', accentSoft: '#ddf8eb', accentWash: '#eefbf5',
   good: '#1f9d6b', warn: '#d98a00', alert: '#d93a2b', alertText: '#b42318', alertSoft: '#fdecea',
-  zone: 'rgba(17, 24, 39, 0.08)'
+  zone: 'rgba(11, 22, 64, 0.08)'
 };
 
 export const images = {
@@ -63,18 +64,6 @@ export const claimTone = (status: keyof typeof claimStates): Tone =>
   status === 'Submitted' ? 'warn' : status === 'UnderReview' ? 'info' : 'good';
 
 const native = Platform.OS !== 'web';
-const ease = Easing.bezier(0.2, 0.8, 0.2, 1);
-
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then(setReduced).catch(() => undefined);
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
-    return () => subscription.remove();
-  }, []);
-  return reduced;
-}
-
 function animateLayout() {
   if (native) LayoutAnimation.configureNext(LayoutAnimation.create(200, 'easeInEaseOut', 'opacity'));
 }
@@ -85,19 +74,8 @@ export function Icon({ name, size = 18, color = colors.ink3, style }:
     accessibilityIgnoresInvertColors aria-hidden />;
 }
 
-// Fond de l’application : courbes de niveau et trajet en pointillé, vus à travers le verre
-export function Backdrop({ children }: { children: ReactNode }) {
-  return (
-    <View style={styles.backdrop}>
-      <Image source={images.backdrop} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors aria-hidden />
-      {children}
-    </View>
-  );
-}
-
-// Verre dépoli : blanc translucide et flou (sur Android sans flou natif, le blanc translucide reste)
-export function Glass({ children, style, strong = false }: { children?: ReactNode; style?: StyleProp<ViewStyle>; strong?: boolean }) {
-  return <BlurView intensity={strong ? 100 : 75} tint="light" style={[styles.glass, style]}>{children}</BlurView>;
+export function Surface({ children, style }: { children?: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.surface, style]}>{children}</View>;
 }
 
 export function Brand({ light = false }: { light?: boolean }) {
@@ -111,18 +89,18 @@ export function Brand({ light = false }: { light?: boolean }) {
 
 export function Button({ children, onPress, secondary = false, quiet = false, disabled = false, label, icon }:
   { children: string; onPress: () => void; secondary?: boolean; quiet?: boolean; disabled?: boolean; label?: string; icon?: IconName }) {
-  const textColor = quiet ? colors.accent : secondary ? colors.ink : colors.paper;
+  const textColor = quiet ? colors.accent : secondary ? colors.ink : colors.night;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+    <PressFeedback accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
       disabled={disabled} onPress={onPress} hitSlop={quiet ? 8 : 0}
       style={({ pressed }) => [
         styles.button, secondary && styles.secondary, quiet && styles.quiet,
         pressed && !disabled && (secondary ? styles.secondaryPressed : quiet ? styles.quietPressed : styles.primaryPressed),
         disabled && styles.disabled
       ]}>
-      {icon ? <Icon name={icon} size={18} color={quiet ? colors.accent : secondary ? colors.ink2 : colors.paper} /> : null}
+      {icon ? <Icon name={icon} size={18} color={quiet ? colors.accent : secondary ? colors.ink2 : colors.night} /> : null}
       <Text style={[styles.buttonText, { color: textColor }, quiet && styles.quietText]}>{children}</Text>
-    </Pressable>
+    </PressFeedback>
   );
 }
 
@@ -136,64 +114,24 @@ export function IconButton({ icon, label, onPress, disabled = false }:
   );
 }
 
-// Appel à l’action principal : au survol, à l’appui ou pendant l’envoi, le libellé devient
-// une petite victoire et l’avion en papier s’envole puis revient, en boucle.
-export function CtaButton({ label, winLabel, onPress, disabled = false, busy = false, icon = 'send' }:
-  { label: string; winLabel: string; onPress: () => void; disabled?: boolean; busy?: boolean; icon?: IconName }) {
-  const [hovered, setHovered] = useState(false);
-  const [pressed, setPressed] = useState(false);
-  const reduced = useReducedMotion();
-  const active = (hovered || pressed || busy) && (!disabled || busy);
-  const swap = useRef(new Animated.Value(0)).current;
-  const fly = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.timing(swap, { toValue: active ? 1 : 0, duration: reduced ? 0 : 280, easing: ease, useNativeDriver: native }).start();
-    if (!active || reduced) {
-      fly.stopAnimation();
-      fly.setValue(0);
-      return undefined;
-    }
-    const loop = Animated.loop(Animated.timing(fly, { toValue: 1, duration: 1600, easing: Easing.linear, useNativeDriver: native }));
-    loop.start();
-    return () => loop.stop();
-  }, [active, reduced, swap, fly]);
-
-  const steps = [0, 0.1, 0.44, 0.45, 0.8, 1];
-  const plane = {
-    opacity: fly.interpolate({ inputRange: steps, outputRange: [1, 1, 0, 0, 1, 1] }),
-    transform: [
-      { translateX: fly.interpolate({ inputRange: steps, outputRange: [0, 0, 22, -22, 0, 0] }) },
-      { translateY: fly.interpolate({ inputRange: steps, outputRange: [0, 0, -22, 22, 0, 0] }) },
-      { scale: fly.interpolate({ inputRange: steps, outputRange: [1, 1, 0.7, 0.7, 1, 1] }) }
-    ]
-  };
-  const out = { opacity: swap.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-    transform: [{ translateY: swap.interpolate({ inputRange: [0, 1], outputRange: [0, -24] }) }] };
-  const into = { opacity: swap, transform: [{ translateY: swap.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }] };
-
+export function CtaButton({ label, onPress, disabled = false, busy = false }:
+  { label: string; onPress: () => void; disabled?: boolean; busy?: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled, busy }}
+    <PressFeedback accessibilityRole="button" accessibilityState={{ disabled, busy }}
       disabled={disabled} onPress={onPress}
-      onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
-      onPressIn={() => setPressed(true)} onPressOut={() => setPressed(false)}
-      onFocus={() => setHovered(true)} onBlur={() => setHovered(false)}
-      style={[styles.cta, active && styles.primaryPressed, disabled && !busy && styles.disabled]}>
-      <Animated.View style={plane}><Icon name={icon} size={18} color={colors.paper} /></Animated.View>
-      <View style={styles.ctaLabel} aria-hidden>
-        <Animated.Text style={[styles.buttonText, out]} numberOfLines={1}>{label}</Animated.Text>
-        <Animated.Text style={[styles.buttonText, styles.ctaWin, into]} numberOfLines={1}>{winLabel}</Animated.Text>
-      </View>
-    </Pressable>
+      style={({ pressed }) => [styles.button, pressed && styles.primaryPressed, disabled && !busy && styles.disabled]}>
+      {busy ? <ActivityIndicator color={colors.night} size="small" /> : null}
+      <Text style={styles.buttonText}>{label}</Text>
+    </PressFeedback>
   );
 }
 
-export function Choice({ label, selected, disabled, onPress }:
-  { label: string; selected: boolean; disabled: boolean; onPress: () => void }) {
+export function Choice({ label, selected, disabled, onPress, equalWidth = false }:
+  { label: string; selected: boolean; disabled: boolean; onPress: () => void; equalWidth?: boolean }) {
   return (
     <Pressable accessibilityRole="radio" aria-checked={selected} accessibilityState={{ checked: selected, disabled }}
       disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.choice, selected && styles.choiceSelected, pressed && !selected && styles.choicePressed, disabled && styles.disabled]}>
+      style={({ pressed }) => [styles.choice, equalWidth && styles.choiceHalf, selected && styles.choiceSelected, pressed && !selected && styles.choicePressed, disabled && styles.disabled]}>
       <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{label}</Text>
     </Pressable>
   );
@@ -210,7 +148,7 @@ export function Loading() {
 }
 
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <Glass style={[styles.card, style]}>{children}</Glass>;
+  return <Surface style={[styles.card, style]}>{children}</Surface>;
 }
 
 export function SectionTitle({ children, note }: { children: string; note?: string }) {
@@ -223,15 +161,6 @@ export function SectionTitle({ children, note }: { children: string; note?: stri
 }
 
 // Libellé de groupe, comme les rubriques de la barre latérale du back-office
-export function GroupLabel({ children, count }: { children: string; count?: number }) {
-  return (
-    <View style={styles.groupLabel}>
-      <Text accessibilityRole="header" style={styles.groupLabelText}>{children}</Text>
-      {count != null ? <Text style={styles.meta}>{count}</Text> : null}
-    </View>
-  );
-}
-
 export function Fact({ label, children }: { label: string; children: string }) {
   return <View style={styles.fact}><Text style={styles.factLabel}>{label}</Text><Text style={styles.factValue}>{children}</Text></View>;
 }
@@ -247,21 +176,44 @@ export function Status({ children, tone = 'neutral' }: { children: string; tone?
 }
 
 // Signature : origine ○ — ● destination
-export function Route({ origin, destination, large = false, heading = false }:
-  { origin: string; destination: string; large?: boolean; heading?: boolean }) {
+function Route({ origin, destination, heading = false }:
+  { origin: string; destination: string; heading?: boolean }) {
   return (
     <View style={styles.route} accessible accessibilityRole={heading ? 'header' : undefined}
       accessibilityLabel={origin + ' vers ' + destination}>
-      <View style={[styles.routeTrack, large && styles.routeTrackLarge]}>
+      <View style={styles.routeTrack}>
         <View style={styles.routeStart} />
         <View style={styles.routeRail} />
         <View style={styles.routeEnd} />
       </View>
-      <View style={[styles.routeStops, large && styles.routeStopsLarge]}>
-        <Text style={[styles.routeCity, large && styles.routeCityLarge]}>{origin}</Text>
-        <Text style={[styles.routeCity, large && styles.routeCityLarge]}>{destination}</Text>
+      <View style={styles.routeStops}>
+        <Text style={styles.routeCity}>{origin}</Text>
+        <Text style={styles.routeCity}>{destination}</Text>
       </View>
     </View>
+  );
+}
+
+export function RouteBanner({ trip, label, action, onOpen }:
+  { trip: Trip; label?: string; action?: string; onOpen?: () => void }) {
+  return (
+    <MotionPanel>
+      <View style={styles.routeBanner}>
+        <Image source={images.backdrop} style={styles.routeTexture} resizeMode="cover" aria-hidden />
+        <View style={styles.top}>
+          <Text style={styles.routeLabel}>{label ?? 'Trajet #' + trip.id}</Text>
+          <Text style={styles.routeStatus}>{tripStates[trip.status]}</Text>
+        </View>
+        <Route origin={trip.origin} destination={trip.destination} heading />
+        <Text style={styles.routeMeta}>{formatDate(trip.plannedDepartureUtc) + ' · ' + trip.vehiclePlate}</Text>
+        <Text style={styles.routeMeta}>{decimal.format(trip.distanceKm) + ' km · ' + trip.cargoCategoryLabel}</Text>
+        {action && onOpen ? <PressFeedback accessibilityRole="button" onPress={onOpen}
+          style={({ pressed }) => [styles.routeAction, pressed && styles.routeActionPressed]}>
+          <Text style={styles.routeActionText}>{action}</Text>
+          <Icon name="chevron-left" color={colors.night} style={styles.routeArrow} />
+        </PressFeedback> : null}
+      </View>
+    </MotionPanel>
   );
 }
 
@@ -298,25 +250,13 @@ export function RiskGauge({ probability, level }: { probability: number; level: 
 }
 
 // Bandeau explicatif : visuel 3D du camion + texte court
-export function Explainer({ title, children, image }: { title: string; children: string; image: number }) {
-  return (
-    <Glass style={styles.explainer}>
-      <Image source={image} style={styles.explainerImage} resizeMode="contain" accessibilityIgnoresInvertColors />
-      <View style={styles.explainerText}>
-        <Text style={styles.explainerTitle}>{title}</Text>
-        <Text style={styles.note}>{children}</Text>
-      </View>
-    </Glass>
-  );
-}
-
-// « Comment ça marche » : accordéon replié, en tête d’écran
 export function Guide({ title, steps, image }: { title: string; steps: [string, string][]; image: number }) {
   const [open, setOpen] = useState(false);
+  const reduced = useReducedMotion();
   return (
-    <Glass>
+    <Surface>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={'Comment ça marche, ' + title}
-        onPress={() => { animateLayout(); setOpen(!open); }}
+        onPress={() => { if (!reduced) animateLayout(); setOpen((current) => !current); }}
         style={({ pressed }) => [styles.guideHead, pressed && styles.rowPressed]}>
         <View style={styles.guideMark}><Icon name="book" size={18} color={colors.accent} /></View>
         <View style={styles.grow}>
@@ -337,7 +277,7 @@ export function Guide({ title, steps, image }: { title: string; steps: [string, 
           </View>
         ))}
       </View> : null}
-    </Glass>
+    </Surface>
   );
 }
 
@@ -361,15 +301,16 @@ const stepStates = { done: 'terminée', current: 'en cours', todo: 'à venir' };
 export function Step({ number, title, summary, state = 'todo', defaultOpen = false, last = false, children }:
   { number: number; title: string; summary: string; state?: keyof typeof stepStates; defaultOpen?: boolean; last?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
+  const reduced = useReducedMotion();
   return (
     <View>
       {!last ? <View style={styles.stepLine} /> : null}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
         accessibilityLabel={title + ', étape ' + number + ' ' + stepStates[state] + ', ' + summary}
-        onPress={() => { animateLayout(); setOpen(!open); }}
+        onPress={() => { if (!reduced) animateLayout(); setOpen((current) => !current); }}
         style={({ pressed }) => [styles.stepHead, pressed && styles.rowPressed]}>
         <View style={[styles.stepMarker, state === 'done' && styles.stepDone, state === 'current' && styles.stepCurrent]}>
-          {state === 'done' ? <Icon name="check" size={14} color={colors.paper} />
+          {state === 'done' ? <Icon name="check" size={14} color={colors.night} />
             : <Text style={[styles.stepNumber, state === 'current' && { color: colors.accent }]}>{number}</Text>}
         </View>
         <View style={styles.grow}>
@@ -393,24 +334,12 @@ export function Avatar({ name, onPress }: { name: string; onPress: () => void })
   );
 }
 
-// Petit champ de recherche de la barre du haut : ouvre les actions rapides (Ctrl K sur le web)
-export function SearchPill({ onPress }: { onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="search" accessibilityLabel="Rechercher et actions rapides" onPress={onPress}
-      style={({ pressed }) => [styles.searchPill, pressed && styles.rowPressed]}>
-      <Icon name="search" size={16} color={colors.ink3} />
-      <Text style={styles.searchText}>Rechercher</Text>
-      {!native ? <Text style={styles.kbd}>Ctrl K</Text> : null}
-    </Pressable>
-  );
-}
-
 export function TopBar({ left, right }: { left: ReactNode; right: ReactNode }) {
   return (
-    <Glass strong style={styles.topBar}>
+    <Surface style={styles.topBar}>
       <View style={styles.topBarSide}>{left}</View>
       <View style={styles.topBarRight}>{right}</View>
-    </Glass>
+    </Surface>
   );
 }
 
@@ -449,7 +378,7 @@ export function QuickActions({ visible, onClose, actions }: { visible: boolean; 
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Fermer les actions rapides" />
       <View style={styles.paletteWrap} pointerEvents="box-none">
-        <Glass strong style={styles.palette}>
+        <BlurView intensity={100} tint="light" style={[styles.surface, styles.palette]}>
           <View style={styles.paletteField}>
             <Icon name="search" size={18} color={colors.ink3} />
             <TextInput value={query} onChangeText={(text) => { setQuery(text); setIndex(0); }} autoFocus
@@ -483,20 +412,19 @@ export function QuickActions({ visible, onClose, actions }: { visible: boolean; 
               </View>
             ))}
           </ScrollView>
-        </Glass>
+        </BlurView>
       </View>
     </Modal>
   );
 }
 
 export const styles = StyleSheet.create({
-  backdrop: { flex: 1, overflow: 'hidden', backgroundColor: colors.canvas },
   safe: { flex: 1, backgroundColor: 'transparent' },
   screen: { flex: 1 },
-  content: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 8, paddingBottom: 32, gap: 12 },
+  content: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32, gap: 16 },
   grow: { flex: 1, minWidth: 0 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
-  heading: { color: colors.ink, fontSize: 28, lineHeight: 34, fontWeight: '600', letterSpacing: -0.4 },
+  heading: { color: colors.ink, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.6, flexShrink: 1 },
   lead: { color: colors.ink2, fontSize: 15, lineHeight: 22 },
   subtitle: { color: colors.ink, fontSize: 16, lineHeight: 22, fontWeight: '600' },
   text: { color: colors.ink, fontSize: 15, lineHeight: 22 },
@@ -505,13 +433,10 @@ export const styles = StyleSheet.create({
   meta: { color: colors.ink3, fontSize: 13, fontVariant: ['tabular-nums'] },
   message: { color: colors.ink2, backgroundColor: 'rgba(255, 255, 255, 0.7)', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, lineHeight: 20, fontSize: 14, overflow: 'hidden' },
   error: { color: colors.alertText, backgroundColor: colors.alertSoft },
-  glass: { borderColor: colors.line, borderWidth: 1, borderRadius: 18, overflow: 'hidden' },
+  surface: { backgroundColor: colors.paper, borderColor: colors.line, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
   card: { padding: 16, gap: 12 },
-  cardPressed: { backgroundColor: 'rgba(255, 255, 255, 0.92)' },
   rowPressed: { backgroundColor: 'rgba(255, 255, 255, 0.6)' },
   sectionTitle: { gap: 4 },
-  groupLabel: { flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 4, marginTop: 8 },
-  groupLabelText: { color: colors.ink3, fontSize: 13, fontWeight: '500' },
   fact: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
   factLabel: { color: colors.ink3, fontSize: 14, lineHeight: 20 },
   factValue: { color: colors.ink, fontWeight: '500', textAlign: 'right', flexShrink: 1, fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] },
@@ -519,27 +444,21 @@ export const styles = StyleSheet.create({
   label: { color: colors.ink2, fontSize: 13, fontWeight: '500' },
   choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   choice: { minHeight: 44, minWidth: 88, flexGrow: 1, borderColor: colors.lineStrong, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(255, 255, 255, 0.8)' },
+  choiceHalf: { flexBasis: '46%', flexGrow: 1 },
   choiceSelected: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
   choicePressed: { backgroundColor: colors.raised },
   choiceText: { color: colors.ink, fontWeight: '500', textAlign: 'center', fontSize: 14 },
   choiceTextSelected: { color: colors.accent },
   input: { color: colors.ink, borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 12, backgroundColor: 'rgba(255, 255, 255, 0.85)', paddingHorizontal: 14, paddingVertical: 12, minHeight: 48, fontSize: 16 },
-  button: { flexDirection: 'row', gap: 8, minHeight: 48, backgroundColor: colors.accent, borderColor: colors.accent, borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
-  primaryPressed: { backgroundColor: colors.accentPressed, borderColor: colors.accentPressed },
+  button: { flexDirection: 'row', gap: 8, minHeight: 48, backgroundColor: colors.mint, borderColor: colors.mint, borderWidth: 1, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
+  primaryPressed: { backgroundColor: colors.mintPressed, borderColor: colors.mintPressed },
   secondary: { backgroundColor: 'rgba(255, 255, 255, 0.8)', borderColor: colors.lineStrong },
   secondaryPressed: { backgroundColor: colors.raised },
   quiet: { minHeight: 36, paddingHorizontal: 8, paddingVertical: 6, backgroundColor: 'transparent', borderColor: 'transparent' },
-  quietPressed: { backgroundColor: 'rgba(17, 24, 39, 0.05)' },
-  buttonText: { color: colors.paper, fontSize: 15, fontWeight: '600', textAlign: 'center' },
+  quietPressed: { backgroundColor: 'rgba(11, 22, 64, 0.05)' },
+  buttonText: { color: colors.night, fontSize: 15, fontWeight: '600', textAlign: 'center' },
   quietText: { fontWeight: '500' },
-  iconButton: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  cta: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 52, paddingHorizontal: 18,
-    borderRadius: 14, backgroundColor: colors.accent, overflow: 'hidden',
-    boxShadow: '0 1px 2px rgba(17, 24, 39, 0.14), 0 8px 20px -10px rgba(28, 68, 212, 0.6)'
-  },
-  ctaLabel: { height: 22, justifyContent: 'center', overflow: 'hidden' },
-  ctaWin: { position: 'absolute', left: 0, right: 0 },
+  iconButton: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   onAccent: { color: '#fff' },
   disabled: { opacity: 0.55 },
   loading: { padding: 16 },
@@ -549,16 +468,22 @@ export const styles = StyleSheet.create({
   status: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { color: colors.ink2, fontSize: 13, fontWeight: '500' },
-  route: { flexDirection: 'row', alignSelf: 'stretch', gap: 12 },
-  routeTrack: { width: 10, alignItems: 'center', paddingVertical: 7 },
-  routeTrackLarge: { paddingVertical: 11 },
-  routeStart: { width: 10, height: 10, borderWidth: 2, borderColor: colors.accent, borderRadius: 5, backgroundColor: colors.paper },
-  routeRail: { width: 2, flexGrow: 1, minHeight: 12, backgroundColor: colors.lineStrong },
-  routeEnd: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
+  routeBanner: { gap: 8, padding: 20, backgroundColor: colors.night, overflow: 'hidden', borderRadius: 16 },
+  routeTexture: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0.08 },
+  routeLabel: { color: colors.nightMuted, fontSize: 14, fontWeight: '600' },
+  routeStatus: { color: colors.mint, fontSize: 13, fontWeight: '600' },
+  routeMeta: { color: colors.nightMuted, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
+  routeAction: { minHeight: 48, marginTop: 8, paddingVertical: 12, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderRadius: 10, backgroundColor: colors.mint },
+  routeActionPressed: { backgroundColor: colors.mintPressed },
+  routeActionText: { color: colors.night, fontSize: 15, fontWeight: '700', flexShrink: 1 },
+  routeArrow: { transform: [{ rotate: '180deg' }] },
+  route: { flexDirection: 'row', alignSelf: 'stretch', gap: 12, marginVertical: 8 },
+  routeTrack: { width: 10, alignItems: 'center', paddingVertical: 10 },
+  routeStart: { width: 10, height: 10, borderWidth: 2, borderColor: colors.mint, borderRadius: 5 },
+  routeRail: { width: 1, flexGrow: 1, minHeight: 16, backgroundColor: colors.mint },
+  routeEnd: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.mint },
   routeStops: { flex: 1, gap: 8 },
-  routeStopsLarge: { gap: 12 },
-  routeCity: { color: colors.ink, fontSize: 17, fontWeight: '600', lineHeight: 22 },
-  routeCityLarge: { fontSize: 22, lineHeight: 28, letterSpacing: -0.3 },
+  routeCity: { color: colors.nightInk, fontSize: 25, fontWeight: '700', lineHeight: 31, letterSpacing: -0.3 },
   riskFigure: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 },
   riskValue: { color: colors.ink, fontSize: 30, lineHeight: 34, fontWeight: '600', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
   riskLabel: { color: colors.ink2, fontSize: 13 },
@@ -571,10 +496,6 @@ export const styles = StyleSheet.create({
   tick: { position: 'absolute', top: 0, color: colors.ink3, fontSize: 11, fontVariant: ['tabular-nums'] },
   tickAt: { transform: [{ translateX: -12 }] },
   tickEnd: { right: 0 },
-  explainer: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, paddingRight: 16 },
-  explainerImage: { width: 96, height: 64 },
-  explainerText: { flex: 1, gap: 2 },
-  explainerTitle: { color: colors.ink, fontSize: 14, fontWeight: '600' },
   rowTitle: { color: colors.ink, fontSize: 15, lineHeight: 20, fontWeight: '500' },
   flipped: { transform: [{ rotate: '180deg' }] },
   guideHead: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12 },
@@ -584,7 +505,7 @@ export const styles = StyleSheet.create({
   guideStep: { flexDirection: 'row', gap: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line },
   guideNumber: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
   guideNumberText: { color: colors.accent, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  nextStep: { gap: 2, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(28, 68, 212, 0.16)', backgroundColor: 'rgba(238, 242, 253, 0.85)' },
+  nextStep: { gap: 2, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(8, 115, 80, 0.16)', backgroundColor: colors.accentWash },
   nextDone: { borderColor: colors.line, backgroundColor: 'rgba(255, 255, 255, 0.6)' },
   nextWarn: { borderColor: 'rgba(217, 138, 0, 0.24)', backgroundColor: 'rgba(253, 244, 228, 0.9)' },
   nextLabel: { color: colors.accent, fontSize: 12, fontWeight: '500' },
@@ -595,20 +516,17 @@ export const styles = StyleSheet.create({
   stepLine: { position: 'absolute', left: 19.5, top: 44, bottom: -14, width: 1, backgroundColor: colors.lineStrong },
   stepHead: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 8, borderRadius: 12 },
   stepMarker: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center' },
-  stepDone: { backgroundColor: colors.accent, borderColor: colors.accent },
-  stepCurrent: { borderColor: colors.accent, boxShadow: '0 0 0 3px rgba(28, 68, 212, 0.14)' },
+  stepDone: { backgroundColor: colors.mint, borderColor: colors.mint },
+  stepCurrent: { borderColor: colors.accent, boxShadow: '0 0 0 3px rgba(8, 115, 80, 0.14)' },
   stepNumber: { color: colors.ink3, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   stepSummary: { color: colors.ink3, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
   stepBody: { paddingLeft: 44, paddingRight: 8, paddingBottom: 16, gap: 12 },
-  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 56, paddingVertical: 8, paddingLeft: 12, paddingRight: 8, borderRadius: 16 },
   topBarSide: { flexShrink: 1 },
   topBarRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  searchPill: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, paddingLeft: 10, paddingRight: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.line, backgroundColor: 'rgba(255, 255, 255, 0.6)' },
-  searchText: { color: colors.ink3, fontSize: 14 },
-  kbd: { color: colors.ink3, fontSize: 11, fontWeight: '500', paddingHorizontal: 5, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: 'rgba(255, 255, 255, 0.72)' },
-  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(17, 24, 39, 0.28)' },
+  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(11, 22, 64, 0.48)' },
   paletteWrap: { flex: 1, paddingHorizontal: 12, paddingTop: 72, alignItems: 'center' },
   palette: { width: '100%', maxWidth: 560, maxHeight: '75%', borderRadius: 20 },
   paletteField: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 8, borderBottomWidth: 1, borderBottomColor: colors.line },
@@ -620,10 +538,5 @@ export const styles = StyleSheet.create({
   paletteLabel: { flexShrink: 1, color: colors.ink, fontSize: 15, fontWeight: '500' },
   paletteMeta: { marginLeft: 'auto', paddingLeft: 12, color: colors.ink3, fontSize: 12, fontVariant: ['tabular-nums'], flexShrink: 0 },
   paletteEmpty: { color: colors.ink3, textAlign: 'center', paddingVertical: 24 },
-  hero: { backgroundColor: colors.accent, borderRadius: 24, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8, gap: 12, overflow: 'hidden' },
-  heroTitle: { color: '#fff', fontSize: 28, lineHeight: 34, fontWeight: '600', letterSpacing: -0.4 },
-  heroLead: { color: 'rgba(255, 255, 255, 0.88)', fontSize: 15, lineHeight: 22 },
-  heroImage: { width: '100%', height: 190, marginTop: 4 },
-  headerImage: { width: '100%', height: 150 },
   separator: { height: 1, backgroundColor: colors.line }
 });

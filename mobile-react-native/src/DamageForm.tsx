@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { type DamageDraft, type Severity } from './api';
-import { Button, Card, Choice, CtaButton, Explainer, Message, SectionTitle, TopBar, colors, images, styles } from './ui';
+import { Button, Card, Choice, CtaButton, Message, SectionTitle, TopBar, colors, styles } from './ui';
 
 const severities: { value: Exclude<Severity, 'None'>; label: string }[] = [
   { value: 'Minor', label: 'Mineure' }, { value: 'Moderate', label: 'Modérée' },
@@ -46,12 +46,9 @@ export function DamageForm({ tripId, busy, blocked, failure, submit, checkReport
       <TopBar left={<Button quiet icon="chevron-left" disabled={busy} onPress={cancel} label="Retour au trajet">Retour au trajet</Button>}
         right={<Text style={[styles.meta, { paddingRight: 8 }]}>{'Trajet #' + tripId}</Text>} />
       <View style={{ gap: 4, marginTop: 12 }}>
-        <Text accessibilityRole="header" style={styles.heading}>Déclarer une avarie</Text>
-        <Text style={styles.lead}>Décrivez ce que vous constatez sur la cargaison ou le groupe froid</Text>
+        <Text accessibilityRole="header" style={styles.heading}>Nouvelle déclaration</Text>
+        <Text style={styles.lead}>La conclusion de l’agent d’assurance apparaîtra dans la fiche du trajet.</Text>
       </View>
-      <Explainer title="Et ensuite ?" image={images.cab}>
-        L’agent d’assurance prend votre dossier en charge ; sa conclusion apparaîtra dans la fiche du trajet
-      </Explainer>
       <Card>
         <SectionTitle>Type de déclaration</SectionTitle>
         <View style={styles.choiceRow} accessibilityRole="radiogroup" accessibilityLabel="Type de déclaration">
@@ -62,7 +59,7 @@ export function DamageForm({ tripId, busy, blocked, failure, submit, checkReport
           <Text style={styles.label}>Gravité</Text>
           <View style={styles.choiceRow} accessibilityRole="radiogroup" accessibilityLabel="Gravité">
             {severities.map(({ value, label }) => (
-              <Choice key={value} label={label} selected={severity === value} disabled={busy} onPress={() => setSeverity(value)} />
+              <Choice key={value} equalWidth label={label} selected={severity === value} disabled={busy} onPress={() => setSeverity(value)} />
             ))}
           </View>
           <View style={styles.fields}>
@@ -85,7 +82,7 @@ export function DamageForm({ tripId, busy, blocked, failure, submit, checkReport
       </Card>
       <Message error>{error || failure}</Message>
       {blocked ? <Button secondary disabled={busy} onPress={checkReports}>Vérifier les déclarations envoyées</Button>
-        : <CtaButton label="Envoyer la déclaration" winLabel="Direction l’assureur" busy={busy} disabled={busy} onPress={save} />}
+        : <CtaButton label={busy ? 'Envoi en cours…' : 'Envoyer la déclaration'} busy={busy} disabled={busy} onPress={save} />}
     </ScrollView>
   );
 }

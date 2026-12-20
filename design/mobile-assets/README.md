@@ -5,7 +5,7 @@ L’application Expo n’embarque pas `react-native-svg`. Les icônes et le fond
 | Fichier | Rôle |
 | --- | --- |
 | `assets/icons/*.png` | Icônes lucide (trait 1,75, 72 px) en noir. `Icon` dans `src/ui.tsx` les teinte avec `tintColor`. |
-| `assets/backdrop.webp` | Fond 1080 × 2160 : courbes de niveau et trajet en pointillé de `backend-dotnet/.../assets/backdrop.svg`, avec deux halos très légers. Il transparaît sous le verre dépoli. |
+| `assets/backdrop.webp` | Fond 1080 × 2160 : courbes de niveau et trajet en pointillé de `backend-dotnet/.../assets/backdrop.svg`, avec un tracé menthe sur fond bleuté. Il reste visible autour des cartes et formulaires. |
 
 ## Régénérer
 

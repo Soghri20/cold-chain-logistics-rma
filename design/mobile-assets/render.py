@@ -53,9 +53,9 @@ for name, d in icons.items():
 svg = (ROOT / "backend-dotnet/ColdChain.Api/wwwroot/exploitation/assets/backdrop.svg").read_text(encoding="utf-8")
 uri = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 html = f'''<html><body style="margin:0;width:540px;height:1080px;background:
-  url({uri}) center / cover no-repeat,
-  radial-gradient(70% 40% at 100% 0%, rgba(28,68,212,.12), rgba(28,68,212,0) 72%),
-  radial-gradient(70% 40% at 0% 100%, rgba(84,168,252,.14), rgba(84,168,252,0) 72%), #f1f3f8"></body></html>'''
+  url({uri}) 72% center / cover no-repeat,
+  radial-gradient(70% 40% at 100% 0%, rgba(61,220,151,.18), rgba(61,220,151,0) 72%),
+  radial-gradient(70% 40% at 0% 100%, rgba(11,22,64,.09), rgba(11,22,64,0) 72%), #E4ECF2"></body></html>'''
 render(html, 540, 1080, 2).convert("RGB").save(OUT / "backdrop.webp", quality=82)
 print(sorted(p.name for p in (OUT / "icons").iterdir()), (OUT / "backdrop.webp").stat().st_size)
 ws.close(); proc.terminate()

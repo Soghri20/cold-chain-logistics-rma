@@ -1,35 +1,27 @@
 # Interface ColdChain
 
-Le back-office suit une direction « exacte, calme, froide » : chrome neutre (rampe d’encre `#111827` / `#4b5565` / `#6b7487`, fond `#f6f7f9`), un seul accent cobalt `#1c44d4`, police Inter en 400 à 600, espacements en px sur une grille de 4. L’application chauffeur suit la même direction.
+La palette de ColdChain est commune au back-office et à l’application chauffeur. Le bleu nuit **#0B1640** structure la navigation et les scènes de connexion. Le blanc **#FFFFFF** sert aux formulaires et aux données. Le vert menthe **#3DDC97** signale les actions principales et les sélections, avec un texte bleu nuit pour le contraste. Les erreurs et les avertissements gardent leurs couleurs fonctionnelles.
 
-Le logo est un flocon dont les six branches finissent par des nœuds : le froid et le réseau logistique. Il est défini une fois dans `index.html` (symbole `#logo-mark`, couleurs via `--tile` et `--glyph`) ; `assets/logo.svg` sert de favicon et l’application mobile en utilise une copie PNG.
+Les courbes de niveau de l’Atlas et le tracé pointillé menthe habillent le fond des écrans de travail. Le web utilise le SVG source et Expo utilise son rendu WebP adapté au format portrait. Les cartes et formulaires restent opaques pour garder le texte lisible.
 
 ## Back-office
 
-- Connexion en deux panneaux. À gauche, un dégradé bleu avec une scène : camion frigorifique et route en lacet rendus en 3D, montagnes de l’Atlas en SVG, panneau « Marrakech » (trajet de démo). À droite, le formulaire neutre.
-- Matière : verre dépoli (blanc translucide, flou de 20 px) sur la barre latérale, la barre du haut, les cartes et les dialogues. Derrière, `assets/backdrop.svg` dessine des courbes de niveau et un trajet en pointillé qui transparaissent légèrement. Sans `backdrop-filter`, ou avec « réduire la transparence », les surfaces redeviennent blanches.
-- Barre latérale flottante en deux groupes nommés : « Opérations » (Trajets, Déclarations, avec leurs compteurs) et « Outils » (Actions rapides, Comment ça marche). Le compte est replié en bas : un clic ouvre le menu « Se déconnecter ».
-- Barre du haut : fil d’Ariane et petit champ « Rechercher » avec le raccourci `Ctrl K` (`⌘ K` sur Mac). Le raccourci ou un clic ouvre les actions rapides : planifier un trajet, changer d’écran, filtres prêts (à évaluer, en cours, à instruire), guide, déconnexion, et recherche dans les trajets et les déclarations. « #12 » cherche le trajet n° 12 ; « Filtrer le registre » applique la recherche au tableau sous forme d’étiquette amovible.
-- Appel à l’action principal « Planifier un trajet » : icône d’envoi ; au survol, le libellé devient « En route » et l’avion s’envole puis revient, en boucle (désactivé avec « réduire les animations »).
-- La hiérarchie suit l’ordre des opérations : titre et action principale, guide « Comment ça marche » replié en accordéon juste dessous, indicateurs-filtres, puis registre et fiche.
-- Les trois indicateurs (« Tous les trajets », « En cours », « À évaluer ») sont des filtres : un libellé, un chiffre en chiffres tabulaires, bordure cobalt quand ils sont actifs.
-- Le registre rend le trajet, le véhicule, le départ, le statut et le risque visibles avant l’ouverture de la fiche. Les statuts sont un point de couleur suivi du libellé, sans pastille.
-- La fiche s’ouvre sur la ligne de trajet origine ● — ● destination, la signature visuelle de l’interface, puis « Prochaine étape » avec l’action à faire (évaluer, souscrire) ou l’état d’attente. Viennent ensuite les étapes numérotées et repliables : Planification, Risque d’avarie, Police d’assurance, Déclarations. Une coche marque les étapes faites, un anneau cobalt l’étape en cours, et chaque étape repliée garde un résumé. La jauge du risque (seuils du modèle à 25 % et 65 %) reste ouverte ; les facteurs du modèle et la météo sont repliés dessous.
-- La fiche déclaration suit le même modèle : Prochaine étape (prendre en charge, rédiger la conclusion), puis Déclaration, Instruction, Conclusion.
-- Le dialogue de planification a un bouton de fermeture à icône, « Annuler » et « Enregistrer le trajet ».
-- Sur un écran étroit, la barre latérale passe en haut, le registre et la fiche passent sur une colonne.
+- La connexion concentre les deux champs dans une carte blanche, à côté d’une illustration du transport frigorifique sur fond bleu nuit.
+- Le registre et la fiche restent côte à côte sur grand écran et s’empilent sur un écran étroit. Le menu latéral donne accès aux trajets et aux déclarations. Dans le navigateur, la recherche et les actions rapides s’ouvrent aussi avec le raccourci Ctrl K ou ⌘ K.
+- La fiche affiche la progression du dossier. Un clic sur une étape ouvre la section correspondante et place le focus sur son titre. La fiche du trajet rend la prime de la dernière cotation ou de la police de démo visible dès l’ouverture, avec les détails de couverture plus bas.
+- La fiche assurance reprend cette navigation pour la déclaration, l’instruction et la conclusion. Les libellés d’état accompagnent les couleurs.
 
 ## Application chauffeur
 
-Même direction que le back-office : rampe neutre, accent cobalt, ligne de trajet, verre dépoli et fond de courbes de niveau (`assets/backdrop.webp`, rendu depuis `backdrop.svg`).
+L’écran **Mes tournées** présente en premier le trajet en cours ou, à défaut, le prochain départ prévu. Les autres trajets en service sont regroupés dessous. L’onglet **Historique** affiche les trajets livrés et annulés. La recherche retrouve un trajet par ville, véhicule, cargaison ou numéro, ainsi que les actions disponibles. Sur le web, elle s’ouvre aussi avec `Ctrl K` ou `⌘ K`. Le menu du compte donne accès aux deux listes et à la déconnexion.
 
-- Verre : `expo-blur` (`BlurView`, teinte claire). Sur le web, c’est un `backdrop-filter` ; sur Android sans méthode de flou native, la surface reste un blanc translucide.
-- Icônes : lucide rendues en PNG noir dans `assets/icons/`, teintées par `tintColor` (l’application n’embarque pas `react-native-svg`).
-- Barre du haut collante en verre : logo, petit champ « Rechercher » (`Ctrl K` / `⌘ K` dans la version web) et avatar. L’avatar ouvre le menu du compte avec « Se déconnecter ».
-- Actions rapides : actions du trajet ouvert (démarrer, confirmer la livraison, déclarer, actualiser), retour à la liste, actualisation, recherche dans les trajets (ville, immatriculation, cargaison, numéro) et déconnexion.
-- « Mes trajets » : « Comment ça marche » en tête (accordéon replié : démarrer, livrer, déclarer, avec le camion en 3D), puis les trajets groupés dans l’ordre du travail : « En cours », « À démarrer », et « Terminés » replié. Chaque carte indique l’action attendue.
-- Fiche du trajet : le camion et le trajet, puis « Prochaine étape » avec le bouton principal. Au survol, à l’appui ou pendant l’envoi, son libellé devient « En route » ou « Livraison réussie » et l’avion en papier s’envole en boucle (désactivé avec « réduire les animations »). Viennent ensuite les étapes repliables : Planification, Assurance (jauge du risque), Départ et livraison, Déclarations.
-- Déclaration : même barre du haut, encart « Et ensuite ? », formulaire en verre ; « Envoyer la déclaration » devient « Direction l’assureur ».
+La fiche reprend la ligne d’itinéraire sur fond bleu nuit. L’étape suivante reste visible avant les sections repliables de planification, d’assurance, de suivi et de déclarations. La fiche affiche le numéro de police et son statut quand ils existent. Le formulaire de déclaration indique où retrouver la conclusion de l’agent d’assurance.
+
+Dans `src/motion.tsx`, l’entrée de la carte passe de 97 % à sa taille normale, les boutons principaux réagissent à la pression en 150 ms et les onglets glissent dans le sens du déplacement. Un refus d’authentification souligne et secoue le champ du mot de passe. Les accordéons animent leur hauteur sur iOS et Android. Les effets d’entrée, de pression et de déplacement respectent le réglage de réduction des animations. La [référence TikTok](https://www.tiktok.com/@charles.unemployed/video/7709207277240159494) explique ces principes.
+
+La connexion s’ouvre sur le flocon au centre. Le décor logistique apparaît, le flocon rejoint le haut de l’écran et le formulaire remonte. La séquence dure environ 1,2 seconde. Le réglage de réduction des animations affiche directement le formulaire. La connexion continue à utiliser l’adresse e-mail et le mot de passe du compte chauffeur.
+
+Sur un iPhone déjà associé à Expo Go, recharger le projet depuis le menu Expo pour voir l’interface mise à jour. Le [guide de démarrage chauffeur](../mobile-react-native/README.md) décrit le lancement LAN et l’adresse de l’API.
 
 ## Visuel de connexion
 

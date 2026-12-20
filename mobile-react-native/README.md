@@ -12,7 +12,7 @@ npm run typecheck
 npm run web -- --localhost --port 8081
 ```
 
-Ouvrir [l’application chauffeur](http://localhost:8081/). En développement, le formulaire est pré-rempli avec `admin` / `admin`, qui ouvre le compte de démo `driver@coldchain.local`. Sous Windows PowerShell 5.1, remplacer `npm run web -- ...` par `npx.cmd expo start --web --localhost --port 8081`.
+Ouvrir [l’application chauffeur](http://localhost:8081/). En développement, l’écran propose l’adresse `driver@coldchain.local`. Utiliser le mot de passe du compte configuré sur le serveur de démo. Sous Windows PowerShell 5.1, remplacer `npm run web -- ...` par `npx.cmd expo start --web --localhost --port 8081`.
 
 | Cible | Accès à l’API .NET |
 |---|---|
