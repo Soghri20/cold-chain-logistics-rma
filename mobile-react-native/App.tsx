@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StatusBar, Text, TextInput, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StatusBar, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { driverApi, errorMessage, login, type Session } from './src/api';
 import { DriverWorkspace } from './src/DriverWorkspace';
-import { Brand, Button, Message, styles } from './src/ui';
+import { Backdrop, Brand, Button, Glass, Message, images, styles } from './src/ui';
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -18,16 +18,18 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.safe}>
-        <StatusBar barStyle="dark-content" />
-        {session && api ? <DriverWorkspace api={api} name={session.user.fullName} logout={() => {
-          setSession(null);
-          setNotice('');
-        }} /> : <SignIn notice={notice} signedIn={(next) => {
-          setNotice('');
-          setSession(next);
-        }} />}
-      </SafeAreaView>
+      <Backdrop>
+        <SafeAreaView style={styles.safe}>
+          <StatusBar barStyle="dark-content" />
+          {session && api ? <DriverWorkspace api={api} name={session.user.fullName} logout={() => {
+            setSession(null);
+            setNotice('');
+          }} /> : <SignIn notice={notice} signedIn={(next) => {
+            setNotice('');
+            setSession(next);
+          }} />}
+        </SafeAreaView>
+      </Backdrop>
     </SafeAreaProvider>
   );
 }
@@ -64,25 +66,31 @@ function SignIn({ notice, signedIn }: { notice: string; signedIn: (session: Sess
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.content, styles.loginContent]} keyboardShouldPersistTaps="handled">
-        <View style={styles.loginHeader}>
-          <Brand />
-          <Text accessibilityRole="header" style={[styles.heading, styles.mastheadTitle]}>Espace chauffeur</Text>
+      <ScrollView contentContainerStyle={[styles.content, { gap: 20 }]} keyboardShouldPersistTaps="handled">
+        <View style={styles.hero}>
+          <Brand light />
+          <Text accessibilityRole="header" style={styles.heroTitle}>Espace chauffeur</Text>
+          <Text style={styles.heroLead}>Démarrez vos trajets, confirmez la livraison et déclarez une avarie depuis la route</Text>
+          <Image source={images.truck} style={styles.heroImage} resizeMode="contain" accessibilityIgnoresInvertColors />
         </View>
-        <View style={styles.loginPanel}>
+        <Glass style={[styles.card, { padding: 20, gap: 16 }]}>
+          <Text style={styles.subtitle}>Connexion</Text>
           <Message error>{error || notice}</Message>
           <View style={styles.fields}>
-            <Text style={styles.loginLabel}>Adresse e-mail</Text>
-            <TextInput accessibilityLabel="Adresse e-mail" style={styles.input} value={email}
+            <Text style={styles.label} nativeID="email-label">Adresse e-mail</Text>
+            <TextInput accessibilityLabel="Adresse e-mail" accessibilityLabelledBy="email-label" style={styles.input} value={email}
               onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
-              autoComplete="email" editable={!busy} />
-            <Text style={styles.loginLabel}>Mot de passe</Text>
-            <TextInput accessibilityLabel="Mot de passe" style={styles.input} value={password}
-              onChangeText={setPassword} secureTextEntry autoComplete="current-password"
+              autoComplete="email" textContentType="username" editable={!busy} returnKeyType="next" />
+          </View>
+          <View style={styles.fields}>
+            <Text style={styles.label} nativeID="password-label">Mot de passe</Text>
+            <TextInput accessibilityLabel="Mot de passe" accessibilityLabelledBy="password-label" style={styles.input} value={password}
+              onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password"
               editable={!busy} returnKeyType="go" onSubmitEditing={submit} />
           </View>
+          {__DEV__ ? <Text style={styles.note}>Démo locale : admin / admin ouvre le compte chauffeur</Text> : null}
           <Button onPress={submit} disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</Button>
-        </View>
+        </Glass>
       </ScrollView>
     </KeyboardAvoidingView>
   );

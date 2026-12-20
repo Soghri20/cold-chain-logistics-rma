@@ -11,7 +11,7 @@ Démarrer FastAPI et l’API .NET selon le [guide de la semaine 1](semaine-1-eva
 ## Scénario de démonstration
 
 1. En mode météo `Demo`, se connecter comme gestionnaire. Planifier Casablanca → Marrakech avec départ dans quelques heures, 245 km, 3,5 h, une cargaison de produits frais à 80 000 MAD et le véhicule de démo `12345-A-6`.
-2. Sur la fiche, cliquer sur **Évaluer le risque** puis **Souscrire la police de démo**. La cotation expose la météo, le score, la prime et les facteurs. Relever l’identifiant du trajet dans Swagger (`GET /api/trips`) si nécessaire.
+2. Sur la fiche, dans le bloc « Prochaine étape », cliquer sur **Évaluer le risque** puis **Souscrire la police de démo**. La cotation expose la météo, le score, la prime et les facteurs. Relever l’identifiant du trajet dans Swagger (`GET /api/trips`) si nécessaire.
 3. Dans Swagger, s’authentifier comme chauffeur et autoriser les appels avec son jeton. Envoyer `POST /api/trips/{id}/start`, puis `POST /api/damage-reports` avec l’identifiant du trajet, `hasDamage: true`, `severity: "Moderate"`, `estimatedLossMad: 5000` et une description. `POST /api/trips/{id}/deliver` confirme l’arrivée.
 4. Se connecter comme agent d’assurance. Ouvrir la déclaration, cliquer sur **Prendre en charge**, saisir la conclusion et cliquer sur **Clôturer le dossier**. Le dossier clôturé affiche la conclusion et l’agent.
 

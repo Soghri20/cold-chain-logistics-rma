@@ -5,6 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "web": { "favicon": "./assets/logo.png" },
     "android": { "package": "com.coldchain.chauffeur" },
     "ios": { "bundleIdentifier": "com.coldchain.chauffeur" }
   }

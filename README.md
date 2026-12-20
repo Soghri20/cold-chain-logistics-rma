@@ -28,7 +28,7 @@ Consulter le [guide d’évaluation et de soutenance](docs/semaine-1-evaluation.
 
 ## Back-office web
 
-L’espace gestionnaire et assurance est disponible à http://localhost:5090/exploitation/ après le démarrage de l’API. Consulter le [guide de la semaine 2](docs/semaine-2-back-office.md) pour les deux parcours et la soutenance.
+L’espace gestionnaire et assurance est disponible à http://localhost:5090/exploitation/ après le démarrage de l’API. Il propose une recherche et des actions rapides avec `Ctrl K` ; chaque fiche commence par sa prochaine étape. L’interface est décrite dans [interface-coldchain.md](docs/interface-coldchain.md). Consulter le [guide de la semaine 2](docs/semaine-2-back-office.md) pour les deux parcours et la soutenance.
 
 ## Application chauffeur
 
