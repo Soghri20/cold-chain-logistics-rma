@@ -1,0 +1,318 @@
+<!doctype html>
+<!--
+  Scène 3D de la page de connexion du back-office : camion frigorifique sur une route en lacet.
+  Rendue une fois en image transparente (voir render.py), puis posée dans le SVG du panneau de gauche
+  (wwwroot/exploitation/index.html), au-dessus des montagnes de l'Atlas calées sur la même ligne d'horizon.
+
+  Paramètres d'URL : w, h (taille du canevas), cam, look (x,y,z relatifs au camion), fov, t (position sur la route 0..1),
+  road=0 pour rendre le camion seul.
+  Le titre du document donne la ligne d'horizon (fraction de la hauteur) à reporter dans le SVG.
+-->
+<html lang="fr"><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@600&display=block">
+<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const P = new URLSearchParams(location.search);
+const W = Number(P.get('w') ?? 1600), H = Number(P.get('h') ?? 720);
+await document.fonts.load('600 64px Inter').catch(() => {});
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(W, H);
+renderer.setClearColor(0x000000, 0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.75;
+scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x24318a, 0.85));
+const sun = new THREE.DirectionalLight(0xfff8ee, 2.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 });
+sun.shadow.radius = 6; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbfd4ff, 0.55); scene.add(fill);
+
+// ---------------------------------------------------------------- matériaux
+const M = {
+  paint: new THREE.MeshPhysicalMaterial({ color: 0xf6f8fc, roughness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.12 }),
+  panel: new THREE.MeshPhysicalMaterial({ color: 0xf3f5fa, roughness: 0.42, clearcoat: 0.4, clearcoatRoughness: 0.3 }),
+  graphite: new THREE.MeshStandardMaterial({ color: 0x232a40, roughness: 0.55 }),
+  black: new THREE.MeshStandardMaterial({ color: 0x0f1322, roughness: 0.75 }),
+  seam: new THREE.MeshStandardMaterial({ color: 0xb4bdd0, roughness: 0.6 }),
+  alu: new THREE.MeshStandardMaterial({ color: 0xd9dee8, metalness: 0.85, roughness: 0.28 }),
+  chrome: new THREE.MeshStandardMaterial({ color: 0xeef2f8, metalness: 1, roughness: 0.12 }),
+  tire: new THREE.MeshStandardMaterial({ color: 0x161a28, roughness: 0.92 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0x24336f, roughness: 0.06, metalness: 0.5, clearcoat: 1, envMapIntensity: 2.4, side: THREE.DoubleSide }),
+  headGlass: new THREE.MeshPhysicalMaterial({ color: 0xc9d3e6, roughness: 0.08, metalness: 0.6, clearcoat: 1 }),
+  led: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf4f8ff, emissiveIntensity: 2.2 }),
+  amber: new THREE.MeshStandardMaterial({ color: 0xffa53a, emissive: 0xff8c1a, emissiveIntensity: 1.1 }),
+  blue: new THREE.MeshStandardMaterial({ color: 0x1c44d4, roughness: 0.4 }),
+  unit: new THREE.MeshPhysicalMaterial({ color: 0xe6ebf3, roughness: 0.35, clearcoat: 0.6 }),
+  teal: new THREE.MeshStandardMaterial({ color: 0x46d1b6, emissive: 0x2fb89c, emissiveIntensity: 1.4 }),
+};
+
+const truck = new THREE.Group();
+const add = (o, parent = truck) => { o.traverse?.(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } }); parent.add(o); return o; };
+const rbox = (w, h, d, r, m, x, y, z) => { const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, r), m); o.position.set(x, y, z); return add(o); };
+const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); return add(o); };
+
+// Profil latéral (z vers l'avant, y vers le haut) extrudé sur la largeur, arêtes arrondies.
+function profile(draw, width, bevel, m) {
+  const s = new THREE.Shape(); draw(s);
+  const g = new THREE.ExtrudeGeometry(s, { depth: width, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 6, curveSegments: 32 });
+  g.translate(0, 0, -width / 2);
+  const o = new THREE.Mesh(g, m); o.rotation.y = -Math.PI / 2; return add(o);
+}
+// Forme plane posée sur un flanc (side = +1 ou -1), coordonnées (z, y).
+function sidePlate(points, side, x, m) {
+  const s = new THREE.Shape(); points.forEach(([z, y], i) => i ? s.lineTo(side > 0 ? -z : z, y) : s.moveTo(side > 0 ? -z : z, y));
+  const o = new THREE.Mesh(new THREE.ShapeGeometry(s, 12), m); o.rotation.y = side * Math.PI / 2; o.position.x = side * x; return add(o);
+}
+
+// ---------------------------------------------------------------- cabine avancée
+const FRONT_AXLE = 3.25, REAR_AXLE = -2.85, WR = 0.52;
+const archA = Math.asin((0.78 - WR) / 0.64);
+profile(s => {
+  s.moveTo(2.15, 0.78);
+  s.lineTo(FRONT_AXLE - 0.64 * Math.cos(archA), 0.78);
+  s.absarc(FRONT_AXLE, WR, 0.64, Math.PI - archA, archA, true);   // passage de roue découpé dans la caisse
+  s.lineTo(4.08, 0.78);
+  s.quadraticCurveTo(4.16, 0.8, 4.16, 0.95);
+  s.lineTo(4.14, 1.85);
+  s.quadraticCurveTo(4.13, 1.97, 4.07, 2.02);
+  s.lineTo(3.86, 2.98);                                              // pare-brise incliné
+  s.quadraticCurveTo(3.8, 3.2, 3.55, 3.22);
+  s.lineTo(2.3, 3.22);
+  s.quadraticCurveTo(2.15, 3.22, 2.15, 3.07);
+  s.lineTo(2.15, 0.78);
+}, 2.3, 0.07, M.paint);
+
+// pare-brise (plaque vitrée suivant la pente avant)
+{
+  const a = new THREE.Vector2(4.07, 2.04), b = new THREE.Vector2(3.87, 2.96);
+  const d = b.clone().sub(a), n = new THREE.Vector2(d.y, -d.x).normalize();
+  const mid = a.clone().add(b).multiplyScalar(0.5).addScaledVector(n, 0.082);
+  const ws = new THREE.Mesh(new RoundedBoxGeometry(2.24, d.length() - 0.06, 0.03, 4, 0.012), M.glass);
+  ws.position.set(0, mid.y, mid.x); ws.rotation.x = -Math.atan2(-d.x, d.y); add(ws);
+  // reflets
+  const shine = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.14, depthWrite: false });
+  for (const [x, w] of [[-0.42, 0.3], [-0.12, 0.1], [0.55, 0.18]]) {
+    const h = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.05), shine);
+    h.position.set(x, mid.y, mid.x).addScaledVector(new THREE.Vector3(0, n.y, n.x), 0.02);
+    h.rotation.set(ws.rotation.x, 0, -0.55); h.scale.y = 0.8; truck.add(h);
+  }
+  // pare-soleil et essuie-glaces
+  const visor = rbox(2.26, 0.07, 0.26, 0.03, M.graphite, 0, 3.08, 3.95); visor.rotation.x = 0.18;
+  for (const x of [-0.45, 0.45]) { const w = box(0.8, 0.025, 0.03, M.black, x, 2.1, 4.09); w.rotation.z = x > 0 ? 0.18 : -0.18; }
+}
+
+for (const s of [1, -1]) {
+  // vitre latérale, découpe parallèle au pare-brise
+  sidePlate([[2.78, 2.1], [3.86, 2.1], [3.69, 2.92], [2.78, 2.92]], s, 1.226, M.glass);
+  // joints de porte
+  box(0.012, 2.05, 0.016, M.seam, s * 1.222, 2.0, 2.56);
+  box(0.012, 0.016, 1.42, M.seam, s * 1.222, 1.2, 3.27);
+  box(0.012, 0.86, 0.016, M.seam, s * 1.222, 1.62, 3.98);
+  rbox(0.03, 0.05, 0.26, 0.02, M.chrome, s * 1.232, 1.95, 2.8);          // poignée
+  // prise d'air latérale derrière la porte
+  rbox(0.03, 1.2, 0.3, 0.04, M.graphite, s * 1.228, 2.2, 2.33);
+  for (let i = 0; i < 7; i++) box(0.02, 0.025, 0.26, M.seam, s * 1.244, 1.7 + i * 0.16, 2.33);
+  // marchepieds
+  box(0.42, 0.05, 0.36, M.alu, s * 0.98, 0.62, 2.36);
+  box(0.42, 0.05, 0.36, M.alu, s * 0.98, 0.32, 2.36);
+  // rétroviseurs : bras + coque peinte + miroir grand-angle
+  box(0.42, 0.05, 0.05, M.graphite, s * 1.42, 2.78, 3.9);
+  box(0.05, 0.62, 0.05, M.graphite, s * 1.62, 2.45, 3.9);
+  box(0.36, 0.04, 0.04, M.graphite, s * 1.42, 2.12, 3.9);
+  rbox(0.12, 0.5, 0.24, 0.05, M.graphite, s * 1.66, 2.5, 3.84);
+  rbox(0.1, 0.2, 0.2, 0.04, M.graphite, s * 1.64, 2.08, 3.88);
+  // optiques LED : verre clair, projecteur rond, feu de jour en bandeau
+  rbox(0.6, 0.22, 0.06, 0.05, M.headGlass, s * 0.86, 1.27, 4.2);
+  const proj = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.03, 32), M.led); proj.rotation.x = Math.PI / 2; proj.position.set(s * 0.7, 1.25, 4.225); add(proj);
+  const proj2 = proj.clone(); proj2.position.x = s * 0.88; add(proj2);
+  rbox(0.5, 0.03, 0.02, 0.01, M.led, s * 0.88, 1.355, 4.232);
+  rbox(0.07, 0.12, 0.02, 0.02, M.amber, s * 1.08, 1.26, 4.225);
+}
+// calandre, logo, pare-chocs
+rbox(1.36, 0.62, 0.05, 0.05, M.graphite, 0, 1.58, 4.205);
+for (let i = 0; i < 4; i++) box(1.26, 0.035, 0.03, M.chrome, 0, 1.38 + i * 0.13, 4.235);
+box(1.9, 0.03, 0.02, M.blue, 0, 2.08, 4.155);
+rbox(2.52, 0.42, 0.38, 0.12, M.graphite, 0, 0.74, 4.12);
+rbox(1.3, 0.1, 0.04, 0.03, M.black, 0, 0.66, 4.31);
+for (const s of [1, -1]) { const fog = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 24), M.led); fog.rotation.x = Math.PI / 2; fog.position.set(s * 0.98, 0.7, 4.31); add(fog); }
+for (const x of [-0.3, 0, 0.3]) box(0.12, 0.05, 0.06, M.amber, x, 3.25, 3.5);  // feux de toit
+
+// ---------------------------------------------------------------- caisse isotherme
+const BOX = { z0: -4.45, z1: 2.05, y0: 1.24, y1: 3.98, hw: 1.25 };
+const boxLen = BOX.z1 - BOX.z0, boxH = BOX.y1 - BOX.y0, boxZ = (BOX.z0 + BOX.z1) / 2, boxY = (BOX.y0 + BOX.y1) / 2;
+rbox(BOX.hw * 2, boxH, boxLen, 0.05, M.panel, 0, boxY, boxZ);
+for (const s of [1, -1]) {
+  for (const z of [BOX.z0 + 0.02, BOX.z1 - 0.02]) box(0.08, boxH + 0.02, 0.08, M.alu, s * (BOX.hw - 0.01), boxY, z);   // montants d'angle
+  box(0.08, 0.08, boxLen, M.alu, s * (BOX.hw - 0.01), BOX.y1 - 0.02, boxZ);                                        // longeron haut
+  box(0.1, 0.14, boxLen, M.graphite, s * (BOX.hw - 0.02), BOX.y0 + 0.05, boxZ);                                     // longeron bas
+  for (let i = 0; i < 5; i++) box(0.03, 0.05, 0.14, M.amber, s * (BOX.hw + 0.02), BOX.y0 + 0.05, BOX.z0 + 0.7 + i * 1.3);  // feux de gabarit
+  box(0.05, 0.1, 0.16, M.amber, s * (BOX.hw - 0.1), BOX.y1 + 0.03, BOX.z1 - 0.12);
+}
+box(BOX.hw * 2 - 0.1, 0.08, 0.08, M.alu, 0, BOX.y1 - 0.02, BOX.z1 - 0.02);
+// panneaux de flanc : logo, bande cobalt, filet clair
+function sideDecal() {
+  const c = document.createElement('canvas'); c.width = 2600; c.height = 1092;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1c44d4'; g.fillRect(0, 838, 2600, 70);
+  g.fillStyle = '#8fb0ff'; g.fillRect(0, 922, 2600, 14);
+  g.save(); g.translate(200, 330); g.strokeStyle = '#1c44d4'; g.lineWidth = 20; g.lineCap = 'round';
+  for (const a of [0, 60, 120]) { g.save(); g.rotate(a * Math.PI / 180); g.beginPath(); g.moveTo(0, -96); g.lineTo(0, 96); g.moveTo(-32, -78); g.lineTo(0, -54); g.lineTo(32, -78); g.moveTo(-32, 78); g.lineTo(0, 54); g.lineTo(32, 78); g.stroke(); g.restore(); }
+  g.restore();
+  g.fillStyle = '#1c44d4'; g.font = '600 190px Inter, "Segoe UI", sans-serif'; g.fillText('ColdChain', 340, 398);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t;
+}
+const decal = new THREE.MeshPhysicalMaterial({ map: sideDecal(), transparent: true, roughness: 0.4, clearcoat: 0.4 });
+for (const s of [1, -1]) {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(boxLen - 0.2, boxH - 0.12), decal);
+  p.position.set(s * (BOX.hw + 0.004), boxY, boxZ); p.rotation.y = s * Math.PI / 2; truck.add(p);
+}
+
+// groupe frigorifique moderne, monté en façade au-dessus de la cabine
+profile(s => {
+  s.moveTo(2.05, 3.3); s.lineTo(2.42, 3.3);
+  s.quadraticCurveTo(2.6, 3.32, 2.6, 3.5);
+  s.lineTo(2.6, 3.76);
+  s.quadraticCurveTo(2.58, 3.92, 2.42, 3.92);
+  s.lineTo(2.05, 3.92); s.lineTo(2.05, 3.3);
+}, 1.84, 0.05, M.unit).position.x = 0;
+rbox(1.46, 0.36, 0.04, 0.04, M.graphite, 0, 3.6, 2.66);
+for (let i = 0; i < 9; i++) box(0.03, 0.3, 0.02, M.seam, -0.64 + i * 0.16, 3.6, 2.69);
+rbox(0.26, 0.07, 0.02, 0.02, M.teal, 0.68, 3.38, 2.66);
+
+// ---------------------------------------------------------------- châssis, carénages, roues
+box(0.95, 0.3, 8.7, M.black, 0, 0.97, -0.2);
+box(2.4, 0.08, boxLen, M.graphite, 0, BOX.y0 - 0.05, boxZ);
+for (const s of [1, -1]) {
+  rbox(0.06, 0.5, 3.75, 0.03, M.graphite, s * 1.2, 0.83, -0.05);                 // jupe latérale aérodynamique
+  box(0.02, 0.03, 3.6, M.blue, s * 1.235, 1.0, -0.05);
+  box(0.6, 0.5, 0.02, M.black, s * 0.95, 0.42, REAR_AXLE - 0.72);                 // bavette
+  // garde-boue arrière
+  const ring = new THREE.Shape(); ring.absarc(0, 0, 0.68, 0, Math.PI, false); ring.absarc(0, 0, 0.6, Math.PI, 0, true);
+  const fender = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: 0.66, bevelEnabled: false, curveSegments: 32 }), M.graphite);
+  fender.geometry.translate(0, 0, -0.33); fender.rotation.y = Math.PI / 2; fender.position.set(s * 0.95, WR, REAR_AXLE); add(fender);
+}
+const tireGeo = (wd) => {
+  const h = wd / 2, pts = [[0.33, -h], [0.45, -h - 0.005], [0.505, -h + 0.04], [WR, -h + 0.1], [WR, h - 0.1], [0.505, h - 0.04], [0.45, h + 0.005], [0.33, h]];
+  return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 64);
+};
+function wheel(x, z, wd, side) {
+  const g = new THREE.Group();
+  const tire = new THREE.Mesh(tireGeo(wd), M.tire); g.add(tire);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, wd - 0.02, 48), M.alu); g.add(rim);
+  // jante alu : voile, 10 ajours, moyeu chromé, écrous
+  const face = side * (wd / 2 - 0.0);
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.02, 48), M.chrome); dish.position.y = face; g.add(dish);
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2, hole = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.03, 0.11, 2, 0.02), M.black);
+    hole.position.set(Math.cos(a) * 0.215, face + side * 0.006, Math.sin(a) * 0.215); hole.rotation.y = -a; g.add(hole);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 0.08, 32), M.chrome); hub.position.y = face + side * 0.04; if (side < 0) hub.rotation.x = Math.PI; g.add(hub);
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, nut = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.04, 8), M.alu); nut.position.set(Math.cos(a) * 0.15, face + side * 0.02, Math.sin(a) * 0.15); g.add(nut); }
+  g.rotation.z = -side * Math.PI / 2; g.position.set(x, WR, z); add(g);
+}
+for (const s of [1, -1]) { wheel(s * 1.05, FRONT_AXLE, 0.34, s); wheel(s * 0.95, REAR_AXLE, 0.64, s); }
+
+// ombre de contact douce sous le véhicule
+{
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 128, 10, 64, 128, 128); gr.addColorStop(0, 'rgba(0,0,0,.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 256);
+  const ao = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 10.2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  ao.rotation.x = -Math.PI / 2; ao.position.set(0, 0.02, -0.15); truck.add(ao);
+}
+
+// ---------------------------------------------------------------- route en lacet
+const curve = new THREE.CatmullRomCurve3([[7, 34], [4.5, 18], [1.5, 6], [0, -4], [0.5, -14], [4, -24], [10, -34], [15, -48], [12, -66], [4, -84], [-2, -104], [2, -130]]
+  .map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+const N = 600, RW = 8, L = curve.getLength();
+function frameAt(t) { const p = curve.getPointAt(t), tg = curve.getTangentAt(t); const n = new THREE.Vector3(tg.z, 0, -tg.x).normalize(); return { p, tg, n }; }
+function ribbon(off0, off1, y, mat, from = 0, to = 1) {
+  const pos = [], uv = [], idx = [], n = Math.max(2, Math.round(N * (to - from)));
+  for (let i = 0; i <= n; i++) {
+    const t = from + (to - from) * i / n, f = frameAt(t);
+    for (const o of [off0, off1]) { pos.push(f.p.x + f.n.x * o, y, f.p.z + f.n.z * o); uv.push(o === off0 ? 0 : 1, t); }
+    if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m); return m;
+}
+const fade = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 512; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 512, 0, 0); gr.addColorStop(0, '#fff'); gr.addColorStop(0.55, '#fff'); gr.addColorStop(0.95, '#000');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 512); return new THREE.CanvasTexture(c); })();
+// road=0 : camion seul (vues « studio » pour les fiches et l’application chauffeur)
+if (P.get('road') !== '0') {
+  ribbon(-RW / 2, RW / 2, 0, new THREE.MeshStandardMaterial({ color: 0x131a4f, roughness: 0.9, transparent: true, alphaMap: fade, side: THREE.DoubleSide }));
+  const shoulder = new THREE.MeshStandardMaterial({ color: 0xb9c8f2, roughness: 1, transparent: true, opacity: 0.12, alphaMap: fade, side: THREE.DoubleSide });
+  ribbon(RW / 2, RW / 2 + 1.2, -0.005, shoulder); ribbon(-RW / 2 - 1.2, -RW / 2, -0.005, shoulder);
+  const lineMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.25, transparent: true, alphaMap: fade, side: THREE.DoubleSide });
+  ribbon(RW / 2 - 0.45, RW / 2 - 0.3, 0.01, lineMat); ribbon(-RW / 2 + 0.3, -RW / 2 + 0.45, 0.01, lineMat);
+  for (let s = 0; s < L; s += 4.5) ribbon(-0.09, 0.09, 0.012, lineMat, s / L, Math.min(1, (s + 2.2) / L));
+
+  // balises et panneau « Marrakech » (trajet de démo Casablanca ↔ Marrakech)
+  const post = new THREE.MeshStandardMaterial({ color: 0xf4f6fb, roughness: 0.5 });
+  const sbox = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; scene.add(o); return o; };
+  for (let s = 6; s < L * 0.62; s += 9) {
+    const f = frameAt(s / L);
+    for (const side of [1, -1]) { const o = side * (RW / 2 + 0.9), x = f.p.x + f.n.x * o, z = f.p.z + f.n.z * o; sbox(0.1, 0.75, 0.1, post, x, 0.375, z); sbox(0.11, 0.1, 0.11, M.amber, x, 0.64, z); }
+  }
+  function signTex() { const c = document.createElement('canvas'); c.width = 1024; c.height = 300; const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.beginPath(); g.roundRect(0, 0, 1024, 300, 36); g.fill();
+    g.fillStyle = '#1c44d4'; g.beginPath(); g.roundRect(14, 14, 996, 272, 26); g.fill();
+    g.fillStyle = '#fff'; g.font = '600 150px Inter, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Marrakech', 512, 160);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
+  {
+    const f = frameAt(52 / L), o = RW / 2 + 2.2, sign = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 0.12), post); pole.position.y = 1.3; sign.add(pole);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.76, 0.08), [M.graphite, M.graphite, M.graphite, M.graphite, new THREE.MeshStandardMaterial({ map: signTex(), roughness: 0.4 }), M.graphite]);
+    panel.position.y = 2.75; sign.add(panel); sign.traverse(c => { if (c.isMesh) c.castShadow = true; });
+    sign.position.set(f.p.x + f.n.x * o, 0, f.p.z + f.n.z * o); sign.lookAt(14, 0, 30); scene.add(sign);
+  }
+}
+
+// ---------------------------------------------------------------- camion sur la voie de droite, vers la caméra
+const f0 = frameAt(Number(P.get('t') ?? 0.12));
+const fwd = f0.tg.clone().setY(0).negate().normalize();
+const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+truck.position.copy(f0.p).addScaledVector(right, 1.9);
+truck.rotation.y = Math.atan2(fwd.x, fwd.z);
+scene.add(truck);
+const catcher = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: 0.18 }));
+catcher.rotation.x = -Math.PI / 2; catcher.position.y = -0.01; catcher.receiveShadow = true; scene.add(catcher);
+
+// ---------------------------------------------------------------- caméra et lumière
+const cam = new THREE.PerspectiveCamera(Number(P.get('fov') ?? 27), W / H, 0.1, 400);
+const base = truck.position.clone().setY(0);
+cam.position.fromArray((P.get('cam') ?? '10,3.4,11').split(',').map(Number)).add(base);
+cam.lookAt(new THREE.Vector3().fromArray((P.get('look') ?? '-2.2,1.6,-6').split(',').map(Number)).add(base));
+cam.updateMatrixWorld();
+const camRight = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+sun.position.copy(cam.position).addScaledVector(camRight, -9).add(new THREE.Vector3(0, 16, 0)); sun.target = truck;
+fill.position.copy(cam.position).addScaledVector(camRight, 12).add(new THREE.Vector3(0, 2, 0)); fill.target = truck;
+renderer.render(scene, cam);
+
+// ligne d'horizon (fraction de la hauteur) pour caler les montagnes SVG
+const far = new THREE.Vector3(); cam.getWorldDirection(far); far.y = 0; far.normalize().multiplyScalar(1e5).add(cam.position); far.y = 0;
+document.title = 'horizon=' + ((1 - far.project(cam).y) / 2).toFixed(4);
+document.body.dataset.ready = '1';
+</script>
+</body></html>

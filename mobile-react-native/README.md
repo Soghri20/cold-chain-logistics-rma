@@ -24,4 +24,17 @@ Pour un essai LAN, copier `.env.example` vers `.env`, renseigner l’adresse du 
 
 Sources : [démarrage Expo](https://docs.expo.dev/get-started/start-developing/), [variables d’environnement Expo](https://docs.expo.dev/guides/environment-variables/), [réseau de l’émulateur Android](https://developer.android.com/studio/run/emulator-networking-address).
 
+## Interface
+
+- `src/ui.tsx` regroupe les composants partagés :
+  - `Glass` : verre dépoli via `expo-blur` ; sur Android sans flou natif, blanc translucide ;
+  - `CtaButton` : bouton principal avec libellé de réussite et avion animé ;
+  - `NextStep` et `Step` : fiche par étapes repliables ;
+  - `Guide` : « Comment ça marche » ;
+  - `TopBar`, `SearchPill` et `QuickActions` : barre du haut et actions rapides, `Ctrl K` dans la version web ;
+  - `Icon` : icônes PNG teintées.
+- Les icônes et le fond se trouvent dans `assets/`. Ils se régénèrent avec [`design/mobile-assets`](../design/mobile-assets/README.md).
+- L’écran d’un trajet transmet ses actions à la palette par `setContext`. La palette appartient à `DriverWorkspace`.
+- Détails visuels et comportements : [interface-coldchain.md](../docs/interface-coldchain.md).
+
 Voir [le parcours de la semaine 3](../docs/semaine-3-chauffeur.md) pour les rôles, les tests et la soutenance.

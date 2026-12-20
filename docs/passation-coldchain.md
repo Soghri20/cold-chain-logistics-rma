@@ -85,9 +85,22 @@ Ouvrir l’[application chauffeur](http://localhost:8081/). Le [guide Expo](../m
 | `backend-dotnet/ColdChain.Api/Data/` | Modèle EF Core, migrations et données de démo |
 | `backend-dotnet/ColdChain.Api/wwwroot/exploitation/` | Connexion web, registre, fiches et traitement des déclarations |
 | `ml-service-python/` | Jeu de données synthétique, entraînement, facteurs explicatifs et service FastAPI |
-| `mobile-react-native/src/` | Client API, tableau chauffeur, fiche du trajet, formulaire et composants visuels |
+| `mobile-react-native/src/` | Client API, tableau chauffeur, fiche du trajet, formulaire et composants visuels (`ui.tsx` : verre, bouton animé, étapes, actions rapides) |
+| `design/` | Sources des images générées : scène three.js du camion, icônes et fond du mobile |
 
 Le gestionnaire enregistre la planification dans SQL Server. L’évaluation récupère les prévisions, appelle Python, calcule la prime et conserve le détail des entrées avec la cotation. L’API .NET centralise les transitions et les autorisations. Le back-office et Expo affichent les états renvoyés par l’API.
+
+## Interface
+
+Le back-office et l’application chauffeur partagent la même direction, décrite dans [interface-coldchain.md](interface-coldchain.md) :
+
+- surfaces en verre dépoli sur un fond de courbes de niveau ;
+- un seul accent cobalt et la ligne de trajet origine ○ — ● destination ;
+- « Comment ça marche » replié en tête de chaque écran ;
+- une fiche qui commence par « Prochaine étape » (le bouton à utiliser), suivie des étapes repliables dans l’ordre du travail ;
+- les actions rapides : `Ctrl K` (`⌘ K` sur Mac) ou le champ « Rechercher » de la barre du haut.
+
+Les libellés des actions de la démonstration ci-dessus n’ont pas changé. Les images générées se régénèrent depuis [`design/`](../design/README.md).
 
 ## État du MVP et travail en équipe
 
